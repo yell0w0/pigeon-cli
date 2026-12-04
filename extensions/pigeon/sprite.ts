@@ -138,49 +138,100 @@ const HEAD_PECK: Grid = [
 // Facing right; mirrored for flying left. Three sizes: close, further
 // away and far away.
 
+// Head held up on a short neck, round chest, short fanned tail.
 const FLY_CLOSE_UP: Grid = [
-	"....KKK...........",
-	"...KLLLK..........",
-	"...KLDLLK....KKK..",
-	"....KLDLLK..KGGEK.",
-	"KK...KLLLKKKGGGGWB",
-	"KDKKKGGGGGNPNKKK..",
-	".KDDGGGGGGGNPK....",
-	"..KKKGGGGGGGK.....",
-	".....KKKKKKK......",
+	"....KK..........",
+	"...KLLK....KKK..",
+	"...KLDLK..KGGEK.",
+	"....KLDLK.KGGGWB",
+	".KK..KLLKKNPNK..",
+	"KDDKKKLLKNPNGGK.",
+	"KDDGGGGGGGGGGGK.",
+	".KKGGGGGGGGGGK..",
+	"...KKKKKKKKKK...",
 ];
 
 const FLY_CLOSE_DOWN: Grid = [
-	"..................",
-	"..................",
-	".............KKK..",
-	"............KGGEK.",
-	"KK...KKKKKKKGGGGWB",
-	"KDKKKGGGGGNPNKKK..",
-	".KDDGLLLLGGNPK....",
-	"..KKKLDLLDLGK.....",
-	".....KLDDLLK......",
-	"......KLLK........",
-	".......KK.........",
+	"................",
+	"...........KKK..",
+	"..........KGGEK.",
+	"..........KGGGWB",
+	".KK......KNPNK..",
+	"KDDKKKKKKNPNGGK.",
+	"KDDGGGGGGGGGGGK.",
+	".KKGLLLLLGGGGK..",
+	"...KKLDDLLGGK...",
+	".....KLDDLKK....",
+	"......KLLK......",
+	".......KK.......",
+];
+
+// Tilted back (nose up): climbing away, or flaring to land.
+const FLY_CLOSE_TILT_UP: Grid = [
+	"....KK......KKK..",
+	"...KLLK....KGGEK.",
+	"...KLDLK...KGGGWB",
+	"....KLDLK.KNPNK..",
+	".....KLLKKNPNGK..",
+	"......KLLGGGGGK..",
+	"....KKGGGGGGGGK..",
+	"..KKDGGGGGGGGK...",
+	"KKDDGKKGGGGKK....",
+	"KDDKK..KKKK......",
+	".KK..............",
+];
+
+const FLY_CLOSE_TILT_DOWN: Grid = [
+	"............KKK..",
+	"...........KGGEK.",
+	"...........KGGGWB",
+	"..........KNPNK..",
+	"........KKNPNGK..",
+	"......KKGGGGGGK..",
+	"....KKGGGGGGGGK..",
+	"..KKDGLLLLGGGK...",
+	"KKDDGKLDDLLGK....",
+	"KDDKK.KLDDLK.....",
+	".KK....KLLK......",
+	".......KK........",
 ];
 
 const FLY_MID_UP: Grid = [
-	"..KK......",
-	"..KLK.....",
-	"...KLK.KK.",
-	"KK.KLKKGEW",
-	"KDKGGGNK..",
-	".KKKKKK...",
+	"..KK..KK..",
+	"..KLK.KGEB",
+	"KK.KLKNPK.",
+	"KDKKGGGGK.",
+	".KKKKKKK..",
 ];
 
 const FLY_MID_DOWN: Grid = [
-	"..........",
-	"..........",
-	".......KK.",
-	"KK.KKKKGEW",
-	"KDKGLLNK..",
-	".KKKLDK...",
-	"....KK....",
+	"......KK..",
+	".....KGEB.",
+	"KK..KNPK..",
+	"KDKKGGGGK.",
+	".KKLLGGK..",
+	"...KLK....",
+	"....K.....",
+];
+
+const FLY_MID_TILT_UP: Grid = [
+	"......KK.",
+	"..KK.KGEB",
+	"..KLKNPK.",
+	"...KLGGK.",
+	".KKGGGK..",
+	"KDKKKK...",
+	".K.......",
+];
+
+const FLY_MID_TILT_DOWN: Grid = [
+	"......KK.",
+	".....KGEB",
+	"....KNPK.",
+	"..KKGGGK.",
+	"KKDLLGK..",
+	".KKLK....",
+	"...K.....",
 ];
 
 const FLY_FAR_UP: Grid = [
@@ -197,10 +248,20 @@ const FLY_FAR_DOWN: Grid = [
 
 export type FlySize = "close" | "mid" | "far";
 
-const FLY_SPRITES: Record<FlySize, [Grid, Grid]> = {
-	close: [FLY_CLOSE_UP, FLY_CLOSE_DOWN],
-	mid: [FLY_MID_UP, FLY_MID_DOWN],
-	far: [FLY_FAR_UP, FLY_FAR_DOWN],
+// [level, tilted back], each [wings up, wings down].
+const FLY_SPRITES: Record<FlySize, [[Grid, Grid], [Grid, Grid]]> = {
+	close: [
+		[FLY_CLOSE_UP, FLY_CLOSE_DOWN],
+		[FLY_CLOSE_TILT_UP, FLY_CLOSE_TILT_DOWN],
+	],
+	mid: [
+		[FLY_MID_UP, FLY_MID_DOWN],
+		[FLY_MID_TILT_UP, FLY_MID_TILT_DOWN],
+	],
+	far: [
+		[FLY_FAR_UP, FLY_FAR_DOWN],
+		[FLY_FAR_UP, FLY_FAR_DOWN],
+	],
 };
 
 /** The pigeon in the air, drawn with its top-left corner at x, y. */
@@ -208,6 +269,8 @@ export interface Flight {
 	size: FlySize;
 	wings: "up" | "down";
 	facing: "left" | "right";
+	/** Tilted back, nose up. */
+	tilt?: boolean;
 	x: number;
 	y: number;
 }
@@ -257,7 +320,7 @@ function composeBird(pose: Pose, fly: Flight | undefined, width = WIDTH): string
 	const c = blank(width);
 	if (pose === "fly") {
 		if (fly) {
-			const [up, down] = FLY_SPRITES[fly.size];
+			const [up, down] = FLY_SPRITES[fly.size][fly.tilt ? 1 : 0];
 			const grid = fly.wings === "up" ? up : down;
 			stamp(c, fly.facing === "left" ? mirror(grid) : grid, fly.x, fly.y);
 		}
@@ -464,18 +527,24 @@ export const SEED_SPOTS = [13, 15, 17];
 export function flight(width: number): Step[] {
 	const steps: Step[] = [{ pose: "bob", ms: 160 }];
 	let flap = 0;
-	const fly = (size: FlySize, facing: "left" | "right", path: [number, number][], ms: number) => {
-		for (const [x, y] of path) {
+	const fly = (
+		size: FlySize,
+		facing: "left" | "right",
+		path: [number, number, boolean?][],
+		ms: number,
+	) => {
+		for (const [x, y, tilt] of path) {
 			const wings = flap++ % 2 === 0 ? "up" : "down";
-			steps.push({ pose: "fly", ms, fly: { size, wings, facing, x, y } });
+			steps.push({ pose: "fly", ms, fly: { size, wings, facing, tilt, x, y } });
 		}
 	};
 	const stride = (n: number) => Math.max(2, Math.round(width / n));
 
-	// Take off and head right, over the text.
-	fly("close", "right", [[0, 3], [1, 2], [3, 1], [5, 0], [8, 0], [11, 0], [14, 0]], 110);
-	const out: [number, number][] = [];
-	for (let x = 22; x < width + 2; x += stride(28)) out.push([x, x < width / 2 ? 0 : 1]);
+	// Take off and head right over the text, tilting back as it climbs
+	// away, so it eases into the distance.
+	fly("close", "right", [[0, 3], [1, 2], [3, 1], [5, 0], [8, 0, true], [11, -1, true], [14, -1, true]], 110);
+	const out: [number, number, boolean][] = [];
+	for (let x = 22; x < width + 2; x += stride(28)) out.push([x, x < width / 2 ? 0 : 1, true]);
 	fly("mid", "right", out, 110);
 	steps.push({ pose: "fly", ms: 450 }); // out of sight
 
@@ -485,9 +554,9 @@ export function flight(width: number): Step[] {
 	fly("far", "left", back, 100);
 	steps.push({ pose: "fly", ms: 350 });
 
-	// Come round on the near side from the left and land.
+	// Come round on the near side from the left, flare (tilt back) and land.
 	fly("mid", "right", [[-9, 0], [-6, 1], [-3, 2]], 110);
-	fly("close", "right", [[-7, 1], [-4, 2], [-2, 3], [0, 3]], 120);
+	fly("close", "right", [[-7, 1], [-4, 2], [-2, 1, true], [0, 1, true]], 120);
 	steps.push(
 		{ pose: "right", ms: 500 },
 		{ pose: "bob", ms: 160 },

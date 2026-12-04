@@ -159,6 +159,7 @@ export function rasterize(
 	width: number,
 	height: number,
 	points: Point[] = model(pose.flap),
+	innerEdges = false,
 ): [number, number, string][] {
 	const persp = cam.dist / (cam.dist + pose.pos[2]);
 	const s = cam.scale * persp; // pixels per model unit for this frame
@@ -188,7 +189,21 @@ export function rasterize(
 	const out: [number, number, string][] = [];
 	for (const [key, c] of colour) {
 		const [x, y] = key.split(",").map(Number);
-		out.push([x, y, c]);
+		// Inner edges: outline where this pixel is well behind a neighbour,
+		// so a part in front (the head, when preening) stands out.
+		const d = depth.get(key) ?? 0;
+		const behind =
+			innerEdges &&
+			[
+				[1, 0],
+				[-1, 0],
+				[0, 1],
+				[0, -1],
+			].some(([dx, dy]) => {
+				const nd = depth.get(`${x + dx},${y + dy}`);
+				return nd !== undefined && d - nd > 0.6;
+			});
+		out.push([x, y, behind ? "K" : c]);
 	}
 	// Dark outline, as on the hand-drawn sprites. Tiny far-off birds skip it.
 	if (s >= 0.7) {
@@ -304,8 +319,6 @@ export interface Stance {
 	puff?: number;
 	/** Feathers ruffled up (messy, fluffed), 0 to 1. */
 	ruffle?: number;
-	/** Changes the ruffle pattern from frame to frame. */
-	seed?: number;
 	/** Head tucked back into the shoulder feathers, 0 to 1. */
 	tuck?: number;
 	/** Small preening nibble, -1 to 1. */
@@ -332,24 +345,21 @@ const lerpVec = (a: Vec, b: Vec, t: number): Vec => [lerp(a[0], b[0], t), lerp(a
 function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const puff = st.puff ?? 0;
 	const ruffle = st.ruffle ?? 0;
-	const seed = st.seed ?? 0;
 	const tuck = st.tuck ?? 0;
 	const nibble = st.nibble ?? 0;
 	const pts: Point[] = [];
 	let n = 0;
-	// Ruffled feathers stick out a little and show light and dark edges.
+	// Ruffled feathers stick out a little. The bumps are fixed (no per-frame
+	// noise), so the outline just looks soft rather than flickering.
 	const fluff = (p: Vec, out: Vec, c: string): Point => {
 		const i = n++;
 		if (ruffle <= 0) return { p, c };
-		const r = noise(i, seed) * 0.28 * ruffle;
-		const q: Vec = [p[0] + out[0] * r, p[1] + out[1] * Math.abs(r), p[2] + out[2] * r];
-		const fleck = noise(i, seed + 7);
-		const colour = fleck > 1 - 0.38 * ruffle ? "L" : fleck < -1 + 0.25 * ruffle ? "D" : c;
-		return { p: q, c: colour };
+		const r = Math.max(0, noise(i, 1)) * 0.22 * ruffle;
+		return { p: [p[0] + out[0] * r, p[1] + out[1] * r, p[2] + out[2] * r], c };
 	};
 	// Body, nose slightly up. Puffing makes it rounder and taller.
-	const grow = 1 + 0.32 * puff;
-	const bodyY = 2.35 + 0.25 * puff;
+	const grow = 1 + 0.16 * puff;
+	const bodyY = 2.35 + 0.12 * puff;
 	for (const pt of ellipsoid([0, 0, 0], [3.0 + 0.2 * puff, 1.2 * grow, 1.3 * grow], () => "G")) {
 		const out: Vec = [pt.p[0] / 3, pt.p[1] / 1.2, pt.p[2] / 1.3];
 		pts.push(fluff(add(rotZ(pt.p, 10 * DEG), [0, bodyY, 0]), out, "G"));
@@ -361,7 +371,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 				if (((x + 1.1) / 1.7) ** 2 + (y / 0.6) ** 2 > 1) continue;
 				const bar = Math.abs(x + 0.45) < 0.22 || Math.abs(x + 1.25) < 0.22;
 				const c = x < -2.0 ? "D" : bar ? "D" : "L";
-				const p = add(rotZ([x, y, side * (1.22 + 0.38 * puff)], 10 * DEG), [0, 2.4 + 0.3 * puff, 0]);
+				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], 10 * DEG), [0, 2.4 + 0.15 * puff, 0]);
 				pts.push(fluff(p, [0, 0.4, side], c));
 			}
 	}
@@ -377,7 +387,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	}
 	// Neck: iridescent, turns half as far as the head. Tucking pulls it back.
 	const neckAt = lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.1, 3.85 + 0.2 * puff, -0.6], tuck);
-	const neckR = 1 + 0.25 * puff;
+	const neckR = 1 + 0.12 * puff;
 	const neckColour = (p: Vec) => (Math.round(p[1] * 3 + Math.abs(p[2]) * 2) % 2 === 0 ? "N" : "P");
 	for (const pt of ellipsoid([0, 0, 0], [0.95 * neckR, 1.25, 0.9 * neckR], neckColour)) {
 		pts.push(fluff(add(rotY(pt.p, headYaw / 2), neckAt), [pt.p[0], 0, pt.p[2]], pt.c));
@@ -386,15 +396,15 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
 		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
-		{ p: [0.45, 0.22, 0.66], c: tuck > 0.5 && nibble > 0.3 ? "D" : "E" },
-		{ p: [0.45, 0.22, -0.66], c: tuck > 0.5 && nibble > 0.3 ? "D" : "E" },
+		{ p: [0.45, 0.22, 0.66], c: "E" },
+		{ p: [0.45, 0.22, -0.66], c: "E" },
 		{ p: [0.88, 0.02, 0], c: "W" },
 		{ p: [1.15, -0.05, 0], c: "B" },
 		{ p: [1.42, -0.1, 0], c: "B" },
 		{ p: [1.15, -0.05, 0.15], c: "B" },
 		{ p: [1.15, -0.05, -0.15], c: "B" },
 	];
-	const headAt = add(lerpVec([2.25, 5.25 - 0.2 * puff, 0], [-0.15, 4.3 + 0.15 * puff, -1.1], tuck), [
+	const headAt = add(lerpVec([2.25, 5.25 - 0.2 * puff, 0], [-0.1, 4.15 + 0.1 * puff, -1.6], tuck), [
 		0.12 * nibble * tuck,
 		-0.12 * Math.abs(nibble) * tuck,
 		0,
@@ -414,5 +424,7 @@ export function standingFrame(headYaw: number, height: number, stance: Stance = 
 	// The body turns a little towards you as the head comes round.
 	const bodyYaw = stance.bodyYaw ?? -Math.sin(headYaw) * 18 * DEG;
 	const pose = { pos: [9, 0, 0] as Vec, yaw: bodyYaw, roll: stance.roll ?? 0, pitch: 0, flap: 0 };
-	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance));
+	// Preening poses get inner edges so the tucked head reads clearly.
+	const preening = (stance.tuck ?? 0) > 0;
+	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance), preening);
 }

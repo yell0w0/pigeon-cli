@@ -25,6 +25,7 @@ import {
 	BLINK,
 	BOB,
 	compose,
+	CURIOUS,
 	type Flight,
 	flight,
 	GLANCE,
@@ -207,7 +208,7 @@ class PigeonHeader {
 			this.play(clean());
 			return;
 		}
-		this.play(pick([BLINK, BLINK, GLANCE, STARE, RUFFLE, BOB]));
+		this.play(pick([BLINK, BLINK, GLANCE, STARE, CURIOUS, RUFFLE, BOB]));
 	};
 
 	/**

@@ -258,6 +258,44 @@ export const STARE: Step[] = [
 	{ pose: "right", ms: 200 },
 ]
 
+/** Frames of the standing pigeon with its head turned and cocked. */
+const tiltCache = new Map<string, Flight>();
+function tilted(deg: number, tilt: number, ms: number, blink = false): Step {
+	const key = `${deg}:${tilt}:${blink}`;
+	let frame = tiltCache.get(key);
+	if (!frame) {
+		frame = { pixels: standingFrame((deg * Math.PI) / 180, HEIGHT, { headTilt: (tilt * Math.PI) / 180, blink }) };
+		tiltCache.set(key, frame);
+	}
+	return { pose: "model", ms, fly: frame };
+}
+function tiltHead(deg: number, from: number, to: number, steps: number, ms: number): Step[] {
+	const out: Step[] = [];
+	for (let i = 1; i <= steps; i++) {
+		const t = i / steps;
+		out.push(tilted(deg, Math.round(from + (to - from) * t * t * (3 - 2 * t)), ms));
+	}
+	return out;
+}
+
+/** Curious: turns to look at you, cocks its head one way, then the other. */
+export const CURIOUS: Step[] = [
+	hold(0, 100),
+	...turnHead(0, 90, 5, 60),
+	hold(90, 450),
+	...tiltHead(90, 0, 32, 3, 70),
+	tilted(90, 32, 900),
+	...tiltHead(90, 32, -28, 4, 70),
+	tilted(90, -28, 800),
+	tilted(90, -28, 130, true),
+	tilted(90, -28, 500),
+	...tiltHead(90, -28, 0, 3, 70),
+	hold(90, 350),
+	...turnHead(90, 0, 5, 60),
+	hold(0, 150),
+	{ pose: "right", ms: 200 },
+];
+
 /**
  * /clean: a preen. The pigeon puffs up, turns its head right back over
  * its shoulder and nibbles at its back feathers, then shakes out its
@@ -354,7 +392,7 @@ export function arrival(width: number): Step[] {
 
 function flightSteps(width: number, arriving: boolean): Step[] {
 	const steps: Step[] = arriving ? [] : [{ pose: "bob", ms: 160 }];
-	for (const f of flightFrames(width, HEIGHT, 7, arriving)) {
+	for (const f of flightFrames(width, HEIGHT, 9, arriving)) {
 		steps.push({ pose: "fly", ms: f.ms, fly: { pixels: f.pixels } });
 	}
 	if (arriving) {

@@ -260,20 +260,32 @@ export function flightFrames(width: number, height: number, home: number, arriva
 	const farUp = 8;
 	const frames: FlightFrame[] = [];
 	let beat = 0;
-	const add = (pos: Vec, yaw: number, roll: number, pitch: number, ms = 105) => {
-		const flap = FLAP[beat++ % FLAP.length];
-		frames.push({ pixels: rasterize({ pos, yaw, roll, pitch, flap }, cam, width, height), ms });
+	const add = (pos: Vec, yaw: number, roll: number, pitch: number, ms = 105, scale = cam.scale, wing?: number) => {
+		const flap = wing ?? FLAP[beat++ % FLAP.length];
+		const view = { ...cam, scale };
+		frames.push({ pixels: rasterize({ pos, yaw, roll, pitch, flap }, view, width, height), ms });
 	};
 	const ease = (t: number) => Math.sin(Math.PI * t); // 0 → 1 → 0, for banking
+	const smooth = (t: number) => t * t * (3 - 2 * t);
+	const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+	// On the ground the bird is drawn at the standing pigeon's size and
+	// place; in the air it is a little smaller. Take-off and landing blend
+	// between the two so there is no jump.
+	const groundScale = STAND_SCALE;
+	const restY = STAND_BODY_ROW_FROM_GROUND;
 
-	// Take off: climb from the ground, nose up.
-	for (let i = 0; i <= 3; i++) add([home + i * 1.5, 3 + i, 0], 0, 0, (20 - i * 5) * DEG, 95);
+	// Take off: spring up, nose high, shrinking to flying size.
+	for (let i = 1; i <= 4; i++) {
+		const t = i / 4;
+		const e = smooth(t);
+		add([home + 9 * t, lerp(restY, cruise, e), 0], 0, 0, (18 * (1 - t) + 4) * DEG, 95, lerp(groundScale, cam.scale, e));
+	}
 
 	// Right along the front, rolled a little so its back tips towards you.
 	// The roll eases out just before the turn, which then banks the other
 	// way: the swap makes the turn read as 3D.
 	const lean = -16 * DEG;
-	const start = home + 6;
+	const start = home + 12;
 	for (let x = start; x < xRight; x += 3.2) {
 		const u = (x - start) / (xRight - start);
 		const k = Math.max(0, Math.min(1, u / 0.3, (1 - u) / 0.22));
@@ -302,16 +314,26 @@ export function flightFrames(width: number, height: number, home: number, arriva
 		add([xLeft + R * Math.sin(a), y, R - R * Math.cos(a)], a, 42 * DEG * ease(t), 0, 110);
 	}
 
-	// Glide in and flare to land.
-	const steps = 4;
+	// Glide in, growing back to standing size, then flare: nose up,
+	// wings held high to brake, and drop onto the perch.
+	const steps = 7;
 	for (let i = 1; i <= steps; i++) {
 		const t = i / steps;
-		add([xLeft + (home - xLeft) * t, cruise - 1 - (cruise - 4) * t, 0], 0, 0, 25 * t * DEG, 120);
+		const e = smooth(t);
+		const pos: Vec = [lerp(xLeft, home, e), lerp(cruise - 0.4, restY + 0.3, e), 0];
+		const scale = lerp(cam.scale, groundScale, e);
+		const flare = 24 * smooth(Math.min(1, t * 1.3)) * DEG;
+		add(pos, 0, 0, flare, 115, scale, i >= steps - 1 ? 42 * DEG : undefined);
 	}
 	return arrival ? frames.slice(arrivalStart) : frames;
 }
 
 // ── Standing pigeon ─────────────────────────────────────────────────────
+
+/** Pixels per model unit for the standing pigeon. */
+const STAND_SCALE = 1.75;
+/** Standing pigeon's body centre, in pixels above the ground. */
+const STAND_BODY_ROW_FROM_GROUND = 2.35 * STAND_SCALE;
 
 /** Model x where the beak meets the ground in a peck (screen column 15). */
 const PECK_X = (15 - 9) / 1.75;
@@ -336,6 +358,8 @@ export interface Stance {
 	bob?: number;
 	/** Eyes closed. */
 	blink?: boolean;
+	/** Head cocked to one side, in radians (rolled about the beak's axis). */
+	headTilt?: number;
 }
 
 /** Cheap repeatable noise in [-1, 1] for a point and a seed. */
@@ -425,13 +449,17 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
 	const tucked: Vec = [-0.1, 4.15 + 0.1 * puff, -1.6];
 	const pecking: Vec = [PECK_X - 0.27, 1.5, 0];
-	const headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
+	let headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
 		0.12 * nibble * tuck,
 		-0.12 * Math.abs(nibble) * tuck,
 		0,
 	]);
 	const headPitch = (-60 * tuck + 14 * nibble * tuck - 75 * peck) * DEG;
-	for (const pt of head) pts.push({ ...pt, p: add(rotY(rotZ(pt.p, headPitch), headYaw), headAt) });
+	const headTilt = st.headTilt ?? 0;
+	// Cocking the head also slides it towards that side and down a touch.
+	const cock = rotY([0, -0.35 * Math.abs(Math.sin(headTilt)), -1.1 * Math.sin(headTilt)], headYaw);
+	headAt = add(headAt, cock);
+	for (const pt of head) pts.push({ ...pt, p: add(rotY(rotZ(rotX(pt.p, headTilt), headPitch), headYaw), headAt) });
 	return pts;
 }
 
@@ -441,7 +469,7 @@ function add(a: Vec, b: Vec): Vec {
 
 /** Pixels of the standing pigeon with its head turned `headYaw` radians. */
 export function standingFrame(headYaw: number, height: number, stance: Stance = {}): [number, number, string][] {
-	const cam: Camera = { scale: 1.75, dist: 14, vanishX: 9, groundRow: height - 1, horizonRow: 1 };
+	const cam: Camera = { scale: STAND_SCALE, dist: 14, vanishX: 9, groundRow: height - 1, horizonRow: 1 };
 	// The body turns a little towards you as the head comes round.
 	const bodyYaw = stance.bodyYaw ?? -Math.sin(headYaw) * 18 * DEG;
 	const pose = { pos: [9, 0, 0] as Vec, yaw: bodyYaw, roll: stance.roll ?? 0, pitch: 0, flap: 0 };

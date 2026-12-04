@@ -3,9 +3,9 @@
  *
  * Every terminal row shows two pixel rows using "▀" (top pixel in the
  * foreground colour, bottom pixel in the background colour), so the
- * 26x16 pixel canvas is 26 columns by 8 rows of text.
+ * 18x12 pixel canvas is 18 columns by 6 rows of text.
  *
- * No pi imports here, so scripts/preview.ts can run this file on its own.
+ * No pi imports here, so this file can be run on its own for previews.
  */
 
 // ── Palette ─────────────────────────────────────────────────────────────
@@ -14,97 +14,141 @@ export const PALETTE: Record<string, string> = {
 	K: "#1f222b", // outline
 	G: "#8d96aa", // body (blue-grey)
 	L: "#bcc4d4", // light feathers
-	D: "#4b5264", // wing bars, tail band
+	D: "#4b5264", // wing bars, tail band, closed eye
 	N: "#3fcf9b", // iridescent neck: green
 	P: "#a56ce0", // iridescent neck: purple
 	E: "#ff8c2e", // eye
 	W: "#eef0f6", // cere (the white bump on the beak)
 	B: "#3b3e48", // beak
 	F: "#f2809c", // feet
-	C: "#e6bb63", // crumb
+	C: "#e6bb63", // seed
 };
 
-export const WIDTH = 26;
-export const HEIGHT = 16;
+export const WIDTH = 18;
+export const HEIGHT = 12;
+/** Pixel row the feet and seeds sit on. */
+const GROUND = HEIGHT - 1;
 
 type Grid = string[];
 
+const mirror = (g: Grid): Grid => g.map((row) => [...row].reverse().join(""));
+
 // Body facing right, without neck or head. "." is transparent.
 const BODY: Grid = [
-	"..........................",
-	"..........................",
-	"..........................",
-	"..........................",
-	"..........................",
-	"..........................",
-	"..........................",
-	"..........................",
-	"......KKKKKKKGGGGGK.......",
-	"...KKKLLLLLLGGGGGGGK......",
-	".KKDDDLLDDDLLGGGGGGGK.....",
-	"KDDDDDLLLLDDDLGGGGGGK.....",
-	".KKKKDDLLLLLLLGGGGGK......",
-	".....KKKKGGGGGGGGGK.......",
-	".........KKKKKKKKK........",
-	"..........FF.FF...........",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"....KKKKK.........",
+	".KKDLLLLGGGGGGGK..",
+	"KDDDDLDDLGGGGGGK..",
+	".KKDDLLLLGGGGGK...",
+	"....KKKKGGGGKK....",
+	".......KKKKK......",
+	"........F.F.......",
 ];
 
-// Upright neck, joins the shoulders to the head.
+// Feathers fluffed out, two frames so the ruffle shakes.
+const BODY_PUFF_A: Grid = [
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"...K.K.K..........",
+	"..KLKLKKKK........",
+	"KKDLLLLLGGGGGGGK..",
+	"KDDDDLDDLGGGGGGGK.",
+	"KKDDDLLLLGGGGGGK..",
+	"..KKKKKKGGGGGKK...",
+	".......KKKKK......",
+	"........F.F.......",
+];
+
+const BODY_PUFF_B: Grid = [
+	"..................",
+	"..................",
+	"..................",
+	"..................",
+	"..K.K.K.K.........",
+	".KLKLKLKKK........",
+	"KKDLLLLLGGGGGGGGK.",
+	".KDDDLDDLGGGGGGGK.",
+	"KKDDDLLLLGGGGGGK..",
+	"..KKKKKKGGGGGKK...",
+	".......KKKKK......",
+	"........F.F.......",
+];
+
 const NECK_UP: Grid = [
-	".KNNK.",
-	"KNPNPK",
-	"KPNNNPK",
-	"KNNPNNGK",
+	".KNPK.",
+	"KNPNNK",
+	"PNNPGK",
 ];
 
-// Neck stretched forward and down while pecking.
-const NECK_PECK: Grid = [
-	"KNNPK...",
-	"KPNNNPK.",
-	".KNPNNPK",
-	"..KNNPNK",
+const NECK_PUFF: Grid = [
+	"KNNPKK",
+	"KNPNNPK",
+	"PNNPNGK",
 ];
 
 const NECK_HALF: Grid = [
-	"KNNPKK..",
-	"KPNNNPNK",
-	".KNPNNPK",
+	".KNPK..",
+	"KNPNNPK",
+	"PNNPNK.",
+];
+
+const NECK_PECK: Grid = [
+	"KNNK..",
+	"KPNNPK",
+	".KNPNK",
 ];
 
 const HEAD_RIGHT: Grid = [
-	"..KKK...",
-	".KGGGK..",
-	"KGGGEGK.",
-	"KGGGGWBB",
-	".KGGGK..",
+	".KKK..",
+	"KGGEK.",
+	"KGGGWB",
 ];
 
 const HEAD_RIGHT_BLINK: Grid = [
-	"..KKK...",
-	".KGGGK..",
-	"KGGGKGK.",
-	"KGGGGWBB",
-	".KGGGK..",
+	".KKK..",
+	"KGGDK.",
+	"KGGGWB",
 ];
 
-const HEAD_LEFT: Grid = HEAD_RIGHT.map((row) => [...row].reverse().join(""));
+const HEAD_LEFT = mirror(HEAD_RIGHT);
+
+// Looking straight out of the screen: both eyes, beak in the middle.
+const HEAD_FRONT: Grid = [
+	".KKK.",
+	"KEGEK",
+	"KGWGK",
+	".KBK.",
+];
 
 // Head tipped down to the ground for a peck.
 const HEAD_PECK: Grid = [
 	".KKK.",
-	"KGGGK",
-	"KGEGK",
-	"KGGGK",
+	"KGGEK",
 	".KWK.",
 	"..B..",
 ];
 
-export type Pose = "right" | "left" | "blink" | "peckDown" | "peckHalf" | "bob";
+export type Pose =
+	| "right"
+	| "left"
+	| "front"
+	| "blink"
+	| "bob"
+	| "peckHalf"
+	| "peckDown"
+	| "puffA"
+	| "puffB";
 
 export interface Frame {
 	pose: Pose;
-	/** Crumb x positions on the ground row. */
-	crumbs: number[];
+	/** Seed x positions on the ground row. */
+	seeds: number[];
 }
 
 function blank(): string[][] {
@@ -122,31 +166,45 @@ function stamp(canvas: string[][], grid: Grid, ox: number, oy: number): void {
 	}
 }
 
+/** Where the beak touches the ground in the peckDown pose. */
+export const BEAK_X = 15;
+
 /** Build the pixel grid for one frame. */
 export function compose(frame: Frame): string[][] {
 	const c = blank();
-	stamp(c, BODY, 0, 0);
-	for (const x of frame.crumbs) if (x >= 0 && x < WIDTH) c[HEIGHT - 1][x] = "C";
-	const neckX = 12;
+	stamp(c, frame.pose === "puffA" ? BODY_PUFF_A : frame.pose === "puffB" ? BODY_PUFF_B : BODY, 0, 0);
+	for (const x of frame.seeds) if (x >= 0 && x < WIDTH) c[GROUND][x] = "C";
+
 	switch (frame.pose) {
 		case "right":
 		case "blink":
+			stamp(c, NECK_UP, 9, 3);
+			stamp(c, frame.pose === "blink" ? HEAD_RIGHT_BLINK : HEAD_RIGHT, 9, 0);
+			break;
 		case "left":
-			stamp(c, NECK_UP, neckX, 5);
-			if (frame.pose === "left") stamp(c, HEAD_LEFT, neckX - 2, 1);
-			else stamp(c, frame.pose === "blink" ? HEAD_RIGHT_BLINK : HEAD_RIGHT, neckX, 1);
+			stamp(c, NECK_UP, 9, 3);
+			stamp(c, HEAD_LEFT, 8, 0);
+			break;
+		case "front":
+			stamp(c, NECK_UP, 9, 3);
+			stamp(c, HEAD_FRONT, 9, 0);
 			break;
 		case "bob":
-			stamp(c, NECK_UP, neckX + 1, 5);
-			stamp(c, HEAD_RIGHT, neckX + 2, 2);
+			stamp(c, NECK_UP, 10, 4);
+			stamp(c, HEAD_RIGHT, 11, 1);
+			break;
+		case "puffA":
+		case "puffB":
+			stamp(c, NECK_PUFF, 9, 3);
+			stamp(c, HEAD_RIGHT, frame.pose === "puffA" ? 9 : 10, 0);
 			break;
 		case "peckHalf":
-			stamp(c, NECK_HALF, 15, 7);
-			stamp(c, HEAD_RIGHT, 18, 4);
+			stamp(c, NECK_HALF, 10, 4);
+			stamp(c, HEAD_RIGHT, 12, 2);
 			break;
 		case "peckDown":
-			stamp(c, NECK_PECK, 15, 7);
-			stamp(c, HEAD_PECK, 20, 10);
+			stamp(c, NECK_PECK, 10, 4);
+			stamp(c, HEAD_PECK, BEAK_X - 2, 7);
 			break;
 	}
 	return c;
@@ -197,17 +255,21 @@ export function renderGrid(grid: string[][], mode: ColorMode = "truecolor", pale
 export interface Step {
 	pose: Pose;
 	ms: number;
-	/** Eat the crumb nearest the beak when this step is shown. */
+	/** Eat (or nudge) the seed nearest the beak when this step is shown. */
 	eat?: boolean;
 }
 
-/** Played once on start-up: the pigeon looks around. */
+/** Played once on start-up: the pigeon looks around, via the front. */
 export const LOOK_AROUND: Step[] = [
-	{ pose: "right", ms: 500 },
-	{ pose: "left", ms: 700 },
-	{ pose: "right", ms: 450 },
-	{ pose: "left", ms: 350 },
 	{ pose: "right", ms: 600 },
+	{ pose: "front", ms: 350 },
+	{ pose: "left", ms: 800 },
+	{ pose: "front", ms: 300 },
+	{ pose: "right", ms: 600 },
+	{ pose: "front", ms: 250 },
+	{ pose: "left", ms: 450 },
+	{ pose: "front", ms: 250 },
+	{ pose: "right", ms: 700 },
 	{ pose: "blink", ms: 140 },
 	{ pose: "right", ms: 400 },
 	{ pose: "bob", ms: 180 },
@@ -222,7 +284,7 @@ export function peck(times: number): Step[] {
 		steps.push({ pose: "peckHalf", ms: 90 });
 		steps.push({ pose: "peckDown", ms: 170, eat: i === times - 1 });
 		steps.push({ pose: "peckHalf", ms: 90 });
-		steps.push({ pose: "right", ms: 220 });
+		steps.push({ pose: "right", ms: 240 });
 	}
 	return steps;
 }
@@ -233,9 +295,34 @@ export const BLINK: Step[] = [
 ];
 
 export const GLANCE: Step[] = [
-	{ pose: "left", ms: 900 },
+	{ pose: "front", ms: 250 },
+	{ pose: "left", ms: 1100 },
+	{ pose: "front", ms: 250 },
 	{ pose: "right", ms: 200 },
 ];
 
-/** Ground positions where crumbs can land, in front of the beak. */
-export const CRUMB_SPOTS = [20, 22, 24];
+export const STARE: Step[] = [
+	{ pose: "front", ms: 1400 },
+	{ pose: "right", ms: 200 },
+];
+
+export const RUFFLE: Step[] = [
+	{ pose: "puffA", ms: 110 },
+	{ pose: "puffB", ms: 110 },
+	{ pose: "puffA", ms: 110 },
+	{ pose: "puffB", ms: 110 },
+	{ pose: "puffA", ms: 160 },
+	{ pose: "right", ms: 250 },
+	{ pose: "bob", ms: 160 },
+	{ pose: "right", ms: 200 },
+];
+
+export const BOB: Step[] = [
+	{ pose: "bob", ms: 180 },
+	{ pose: "right", ms: 180 },
+	{ pose: "bob", ms: 180 },
+	{ pose: "right", ms: 200 },
+];
+
+/** Ground positions for the seeds, in front of the beak. */
+export const SEED_SPOTS = [13, 15, 17];

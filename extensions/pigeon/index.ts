@@ -2,33 +2,46 @@
  * Pigeon harness for pi.
  *
  * - Replaces the start-up header with an 8-bit pigeon that looks around
- *   when pi starts, then pecks at crumbs, blinks and glances about while
- *   the session is empty.
- * - The pigeon stops moving (sits still) as soon as the conversation starts,
- *   so it never redraws once it has scrolled out of view.
- * - Swaps the "working" spinner for pecked crumbs and pigeon-ish messages.
+ *   (right, front, left) when pi starts.
+ * - Every so often it pecks at the three seeds in front of it, blinks,
+ *   glances about, bobs or ruffles its feathers. Once the seeds are gone
+ *   it stops pecking and only does the other animations.
+ * - While the agent works the seeds become a three-dot loader. When the
+ *   run finishes, three fresh seeds are left for the pigeon to peck.
+ * - In pi's fullscreen mode (the default from pi 1.x) it keeps animating
+ *   all session. In regular mode it sits still once the chat starts,
+ *   because redrawing a header that has scrolled away there makes pi
+ *   repaint the whole terminal.
  */
 
 import type { ExtensionAPI, ExtensionContext, Theme } from "@mariozechner/pi-coding-agent";
 import { VERSION } from "@mariozechner/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
+import { truncateToWidth } from "@mariozechner/pi-tui";
 import { homedir } from "node:os";
 import {
+	BEAK_X,
 	BLINK,
-	CRUMB_SPOTS,
+	BOB,
 	compose,
 	GLANCE,
 	LOOK_AROUND,
 	PALETTE,
 	type Pose,
 	peck,
+	RUFFLE,
 	renderGrid,
+	SEED_SPOTS,
+	STARE,
 	type Step,
 	WIDTH,
 } from "./sprite.ts";
 
-const BEAK_X = 22; // where the beak lands in the peckDown pose
-const GAP = "   ";
+const GAP = "  ";
+/** Seconds between idle animations: min, max. */
+const IDLE_SECONDS: [number, number] = [9, 20];
+/** Seed indexes shown by each frame of the loader. */
+const LOADER = [[], [0], [0, 1], [0, 1, 2], [1, 2], [2]];
+const LOADER_MS = 260;
 
 const WORKING_MESSAGES = [
 	"pecking…",
@@ -42,14 +55,20 @@ const WORKING_MESSAGES = [
 
 interface Tui {
 	requestRender(force?: boolean): void;
+	mode?: "regular" | "fullscreen";
 }
+
+const pick = <T>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
 
 class PigeonHeader {
 	private pose: Pose = "right";
-	private crumbs = [...CRUMB_SPOTS];
+	private seeds = [...SEED_SPOTS];
 	private queue: Step[] = [];
-	private timer: ReturnType<typeof setTimeout> | undefined;
+	private stepTimer: ReturnType<typeof setTimeout> | undefined;
+	private loaderTimer: ReturnType<typeof setInterval> | undefined;
+	private loaderFrame = 0;
 	private running = false;
+	private busy = false;
 	private cache = new Map<string, string[]>();
 
 	constructor(
@@ -58,69 +77,97 @@ class PigeonHeader {
 		private readonly cwd: string,
 	) {}
 
-	/** Look around, then carry on pecking until stop() is called. */
+	/** Look around, then idle until stop() is called. */
 	start(): void {
 		if (this.running) return;
 		this.running = true;
-		this.play(LOOK_AROUND.concat(peck(2)));
+		this.play(LOOK_AROUND);
 	}
 
-	/** Sit still. Safe to call more than once. */
+	/** Sit still for good. Safe to call more than once. */
 	stop(): void {
 		this.running = false;
 		this.queue = [];
-		if (this.timer) clearTimeout(this.timer);
-		this.timer = undefined;
-		if (this.pose !== "right") {
-			this.pose = "right";
-			this.tui.requestRender();
+		this.stopLoader();
+		if (this.stepTimer) clearTimeout(this.stepTimer);
+		this.stepTimer = undefined;
+		this.pose = "right";
+		this.tui.requestRender();
+	}
+
+	/** The agent started or finished working. */
+	setBusy(busy: boolean): void {
+		if (!this.running || busy === this.busy) return;
+		this.busy = busy;
+		if (busy) {
+			// Drop any queued pecks: the seeds are a loader now.
+			this.queue = this.queue.filter((s) => !s.pose.startsWith("peck"));
+			if (this.pose.startsWith("peck")) this.pose = "right";
+			this.loaderFrame = 0;
+			this.seeds = [];
+			this.loaderTimer = setInterval(() => {
+				this.loaderFrame = (this.loaderFrame + 1) % LOADER.length;
+				this.seeds = LOADER[this.loaderFrame].map((i) => SEED_SPOTS[i]);
+				this.tui.requestRender();
+			}, LOADER_MS);
+		} else {
+			this.stopLoader();
+			this.seeds = [...SEED_SPOTS]; // fresh seeds to peck at
 		}
+		this.tui.requestRender();
+	}
+
+	private stopLoader(): void {
+		if (this.loaderTimer) clearInterval(this.loaderTimer);
+		this.loaderTimer = undefined;
 	}
 
 	private play(steps: Step[]): void {
 		this.queue.push(...steps);
-		if (!this.timer) this.next();
+		if (!this.stepTimer) this.next();
 	}
 
 	private next = (): void => {
-		this.timer = undefined;
+		this.stepTimer = undefined;
 		if (!this.running) return;
 		const step = this.queue.shift();
 		if (!step) {
-			this.timer = setTimeout(this.idle, 2500 + Math.random() * 5500);
+			const [min, max] = IDLE_SECONDS;
+			this.stepTimer = setTimeout(this.idle, (min + Math.random() * (max - min)) * 1000);
 			return;
 		}
 		this.pose = step.pose;
 		if (step.eat) this.eat();
 		this.tui.requestRender();
-		this.timer = setTimeout(this.next, step.ms);
+		this.stepTimer = setTimeout(this.next, step.ms);
 	};
 
-	/** Pick something to do while waiting for the user. */
+	/** Pick something to do while waiting. Only pecks when there are seeds. */
 	private idle = (): void => {
-		this.timer = undefined;
+		this.stepTimer = undefined;
 		if (!this.running) return;
-		if (this.crumbs.length === 0) this.crumbs = CRUMB_SPOTS.filter(() => Math.random() < 0.7);
-		const r = Math.random();
-		if (r < 0.55 && this.crumbs.length > 0) this.play(peck(1 + Math.floor(Math.random() * 3)));
-		else if (r < 0.8) this.play(BLINK);
-		else this.play(GLANCE);
+		const canPeck = !this.busy && this.seeds.length > 0;
+		if (canPeck && Math.random() < 0.5) {
+			this.play(peck(1 + Math.floor(Math.random() * 3)));
+			return;
+		}
+		this.play(pick([BLINK, BLINK, GLANCE, STARE, RUFFLE, BOB]));
 	};
 
-	/** Eat the crumb under the beak, or nudge the nearest one closer. */
+	/** Eat the seed under the beak, or nudge the nearest one closer. */
 	private eat(): void {
-		if (this.crumbs.length === 0) return;
-		const nearest = this.crumbs.reduce((a, b) => (Math.abs(a - BEAK_X) <= Math.abs(b - BEAK_X) ? a : b));
-		if (nearest === BEAK_X) this.crumbs = this.crumbs.filter((x) => x !== nearest);
-		else this.crumbs = this.crumbs.map((x) => (x === nearest ? x + Math.sign(BEAK_X - x) : x));
+		if (this.busy || this.seeds.length === 0) return;
+		const nearest = this.seeds.reduce((a, b) => (Math.abs(a - BEAK_X) <= Math.abs(b - BEAK_X) ? a : b));
+		if (nearest === BEAK_X) this.seeds = this.seeds.filter((x) => x !== nearest);
+		else this.seeds = this.seeds.map((x) => (x === nearest ? x + Math.sign(BEAK_X - x) : x));
 	}
 
 	private sprite(): string[] {
-		const key = `${this.pose}:${this.crumbs.join(",")}`;
+		const key = `${this.pose}:${this.seeds.join(",")}`;
 		let lines = this.cache.get(key);
 		if (!lines) {
 			const mode = this.theme.getColorMode?.() ?? "truecolor";
-			lines = renderGrid(compose({ pose: this.pose, crumbs: this.crumbs }), mode, PALETTE);
+			lines = renderGrid(compose({ pose: this.pose, seeds: this.seeds }), mode, PALETTE);
 			this.cache.set(key, lines);
 		}
 		return lines;
@@ -132,27 +179,24 @@ class PigeonHeader {
 		const cwd = this.cwd.startsWith(home) ? `~${this.cwd.slice(home.length)}` : this.cwd;
 		return [
 			"",
-			"",
 			`${t.bold(t.fg("accent", "pigeon"))}${t.fg("dim", ` · pi v${VERSION}`)}`,
 			t.fg("muted", "a pi harness · coo coo"),
 			t.fg("dim", cwd),
-			"",
 			t.fg("dim", "/ commands · ! bash · esc interrupt"),
 			"",
 		];
 	}
 
 	render(width: number): string[] {
-		const sprite = this.sprite();
 		if (width < WIDTH) return [];
 		const info = this.info();
 		const textWidth = width - WIDTH - GAP.length;
-		const lines = sprite.map((line, i) => {
+		const lines = this.sprite().map((line, i) => {
 			const text = info[i] ?? "";
-			if (textWidth < 12 || !text) return line;
+			if (textWidth < 10 || !text) return line;
 			return `${line}${GAP}${truncateToWidth(text, textWidth)}`;
 		});
-		return ["", ...lines.map((l) => (visibleWidth(l) > width ? truncateToWidth(l, width) : l)), ""];
+		return ["", ...lines, ""];
 	}
 
 	invalidate(): void {
@@ -164,11 +208,12 @@ class PigeonHeader {
 	}
 }
 
-function crumbIndicator(theme: Theme) {
-	const crumb = (s: string) => theme.fg("warning", s);
+function seedIndicator(theme: Theme) {
 	return {
-		frames: ["·  ", "·· ", "···", " ··", "  ·", "   "].map(crumb),
-		intervalMs: 160,
+		frames: LOADER.map((on) => [0, 1, 2].map((i) => (on.includes(i) ? "·" : " ")).join("")).map((s) =>
+			theme.fg("warning", s),
+		),
+		intervalMs: LOADER_MS,
 	};
 }
 
@@ -179,30 +224,40 @@ function hasConversation(ctx: ExtensionContext): boolean {
 
 export default function pigeon(pi: ExtensionAPI) {
 	let header: PigeonHeader | undefined;
+	let fullscreen = false;
 
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) return;
-		const animate = !hasConversation(ctx) && process.env.PIGEON_STILL !== "1";
+		const still = process.env.PIGEON_STILL === "1";
 		ctx.ui.setHeader((tui, theme) => {
+			fullscreen = (tui as Tui).mode === "fullscreen";
 			header = new PigeonHeader(tui, theme, ctx.cwd);
-			if (animate) header.start();
+			if (!still && (fullscreen || !hasConversation(ctx))) header.start();
 			return header;
 		});
-		ctx.ui.setWorkingIndicator(crumbIndicator(ctx.ui.theme));
+		ctx.ui.setWorkingIndicator(seedIndicator(ctx.ui.theme));
 		ctx.ui.setTitle("pigeon");
 	});
 
-	// Anything that adds to the chat can push the header off screen.
-	// Redrawing it there would force pi to repaint the whole terminal, so sit still.
-	const settle = async () => header?.stop();
+	// Regular mode only: anything added to the chat can push the header off
+	// screen, and redrawing it there repaints the whole terminal. Sit still.
+	const settle = async () => {
+		if (!fullscreen) header?.stop();
+	};
 	pi.on("input", settle);
-	pi.on("agent_start", settle);
 	pi.on("user_bash", settle);
 
 	pi.on("agent_start", async (_event, ctx) => {
-		if (!ctx.hasUI) return;
-		ctx.ui.setWorkingMessage(WORKING_MESSAGES[Math.floor(Math.random() * WORKING_MESSAGES.length)]);
+		await settle();
+		header?.setBusy(true);
+		if (ctx.hasUI) ctx.ui.setWorkingMessage(pick(WORKING_MESSAGES));
 	});
+
+	// agent_settled fires once pi has really finished (after retries and
+	// follow-ups). agent_end is the fallback for pi versions without it.
+	const done = async () => header?.setBusy(false);
+	pi.on("agent_end", done);
+	(pi.on as (event: string, handler: () => Promise<void>) => void)("agent_settled", done);
 
 	pi.on("session_shutdown", async () => {
 		header?.dispose();

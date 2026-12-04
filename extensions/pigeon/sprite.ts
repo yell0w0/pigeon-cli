@@ -215,16 +215,16 @@ export function compose(frame: Frame): string[][] {
 }
 
 /**
- * A missed seed is flicked up, lands one pixel closer and bounces once.
- * Each entry: [step towards the beak (0 or 1), lift in pixels, ms].
+ * A missed seed is flicked up and lands right under the beak, so the
+ * pigeon's next peck gets it.
+ * Each entry: [share of the way to the beak (0 to 1), lift in pixels, ms].
  */
 export const SEED_HOP: [number, number, number][] = [
 	[0, 1, 60],
-	[1, 2, 90],
+	[0.5, 2, 90],
 	[1, 1, 70],
 	[1, 0, 90],
 	[1, 1, 70],
-	[1, 0, 0],
 ];
 
 // ── Rendering ───────────────────────────────────────────────────────────
@@ -299,7 +299,7 @@ export function peck(times: number): Step[] {
 	const steps: Step[] = [];
 	for (let i = 0; i < times; i++) {
 		steps.push({ pose: "peckHalf", ms: 90 });
-		steps.push({ pose: "peckDown", ms: 170, eat: i === times - 1 });
+		steps.push({ pose: "peckDown", ms: 170, eat: true });
 		steps.push({ pose: "peckHalf", ms: 90 });
 		steps.push({ pose: "right", ms: 240 });
 	}

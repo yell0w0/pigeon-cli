@@ -68,7 +68,7 @@ class PigeonHeader {
 	private stepTimer: ReturnType<typeof setTimeout> | undefined;
 	private loaderTimer: ReturnType<typeof setInterval> | undefined;
 	private loaderFrame = 0;
-	private hop: { x: number; lift: number } | undefined;
+	private hop: { x: number; lift: number; to: number } | undefined;
 	private hopTimer: ReturnType<typeof setTimeout> | undefined;
 	private running = false;
 	private busy = false;
@@ -153,35 +153,40 @@ class PigeonHeader {
 		if (!this.running) return;
 		const canPeck = !this.busy && this.seeds.length > 0;
 		if (canPeck && Math.random() < 0.5) {
-			this.play(peck(1 + Math.floor(Math.random() * 3)));
+			this.play(peck(Math.random() < 0.7 ? 1 : 2));
 			return;
 		}
 		this.play(pick([BLINK, BLINK, GLANCE, STARE, RUFFLE, BOB]));
 	};
 
-	/** Eat the seed under the beak, or flick the nearest one closer. */
+	/**
+	 * Eat the seed under the beak. On a miss, the nearest seed is flicked up
+	 * to land under the beak, and the pigeon goes straight back down for it.
+	 */
 	private eat(): void {
 		this.landHop();
 		if (this.busy || this.seeds.length === 0) return;
 		const nearest = this.seeds.reduce((a, b) => (Math.abs(a - BEAK_X) <= Math.abs(b - BEAK_X) ? a : b));
 		this.seeds = this.seeds.filter((x) => x !== nearest);
-		if (nearest !== BEAK_X) this.startHop(nearest, Math.sign(BEAK_X - nearest));
+		if (nearest === BEAK_X) return;
+		this.startHop(nearest, BEAK_X);
+		// Follow-up peck straight after this one finishes coming back up.
+		const endOfPeck = this.queue.findIndex((s) => s.pose === "right");
+		this.queue.splice(endOfPeck + 1, 0, ...peck(1));
 	}
 
-	/** Lift a missed seed, drop it one pixel closer and let it bounce. */
-	private startHop(from: number, dir: number): void {
+	/** Lift a missed seed, carry it to `to` and let it bounce once. */
+	private startHop(from: number, to: number): void {
 		let i = 0;
 		const tick = () => {
-			const [moved, lift, ms] = SEED_HOP[i++];
-			const x = from + moved * dir;
 			if (i >= SEED_HOP.length) {
-				this.hop = undefined;
-				this.hopTimer = undefined;
-				this.seeds = [...this.seeds, x].sort((a, b) => a - b);
-			} else {
-				this.hop = { x, lift };
-				this.hopTimer = setTimeout(tick, ms);
+				this.landHop();
+				this.tui.requestRender();
+				return;
 			}
+			const [share, lift, ms] = SEED_HOP[i++];
+			this.hop = { x: Math.round(from + (to - from) * share), lift, to };
+			this.hopTimer = setTimeout(tick, ms);
 			this.tui.requestRender();
 		};
 		tick();
@@ -189,10 +194,9 @@ class PigeonHeader {
 
 	/** Finish a hop at once: the seed lands where it was heading. */
 	private landHop(): void {
-		if (!this.hopTimer) return;
-		clearTimeout(this.hopTimer);
+		if (this.hopTimer) clearTimeout(this.hopTimer);
 		this.hopTimer = undefined;
-		if (this.hop) this.seeds = [...this.seeds, this.hop.x].sort((a, b) => a - b);
+		if (this.hop) this.seeds = [...this.seeds, this.hop.to].sort((a, b) => a - b);
 		this.hop = undefined;
 	}
 

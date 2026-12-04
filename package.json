@@ -1,6 +1,6 @@
 {
 	"name": "pigeon-cli",
-	"version": "0.2.1",
+	"version": "0.2.2",
 	"description": "Pigeon themed harness for pi: an 8-bit pigeon header that looks around, pecks and ruffles its feathers, plus a matching theme",
 	"keywords": ["pi-package", "pi", "theme", "pigeon"],
 	"license": "MIT",

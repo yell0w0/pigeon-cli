@@ -466,7 +466,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const headPitch = (-60 * tuck + 14 * nibble * tuck - 75 * peck) * DEG;
 	const headTilt = st.headTilt ?? 0;
 	// Cocking the head also slides it towards that side and down a touch.
-	const cock = rotY([0, -0.35 * Math.abs(Math.sin(headTilt)), -1.1 * Math.sin(headTilt)], headYaw);
+	const cock = rotY([0, -0.2 * Math.abs(Math.sin(headTilt)), -0.6 * Math.sin(headTilt)], headYaw);
 	headAt = add(headAt, cock);
 	const turn = (v: Vec): Vec => rotY(rotZ(rotX(v, headTilt), headPitch), headYaw);
 	for (const pt of head) pts.push({ ...pt, p: add(turn(pt.p), headAt), n: pt.n && turn(pt.n) });

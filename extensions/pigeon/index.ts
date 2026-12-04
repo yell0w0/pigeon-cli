@@ -19,7 +19,9 @@ import { VERSION } from "@mariozechner/pi-coding-agent";
 import { truncateToWidth } from "@mariozechner/pi-tui";
 import { homedir } from "node:os";
 import {
+	arrival,
 	BEAK_X,
+	clean,
 	BLINK,
 	BOB,
 	compose,
@@ -74,6 +76,9 @@ class PigeonHeader {
 	private hop: { x: number; lift: number; to: number } | undefined;
 	private flying: Flight | undefined;
 	private width = 80;
+	private arriving = false;
+	/** A flight or preen is playing; idle moves and repeats wait. */
+	private setPiece = false;
 	private hopTimer: ReturnType<typeof setTimeout> | undefined;
 	private running = false;
 	private busy = false;
@@ -85,16 +90,24 @@ class PigeonHeader {
 		private readonly cwd: string,
 	) {}
 
-	/** Look around, then idle until stop() is called. */
+	/**
+	 * Fly in from the right and land, look around, then idle until stop()
+	 * is called. The flight needs the header width, so it starts on the
+	 * first render; until then the pigeon is out of sight.
+	 */
 	start(): void {
 		if (this.running) return;
 		this.running = true;
-		this.play(LOOK_AROUND);
+		this.pose = "fly";
+		this.flying = undefined;
+		this.arriving = true;
 	}
 
 	/** Sit still for good. Safe to call more than once. */
 	stop(): void {
 		this.running = false;
+		this.arriving = false;
+		this.setPiece = false;
 		this.queue = [];
 		this.stopLoader();
 		this.landHop();
@@ -109,13 +122,24 @@ class PigeonHeader {
 	 * for good (regular mode after the chat has started).
 	 */
 	fly(): boolean {
+		return this.perform(() => flight(this.width));
+	}
+
+	/** Have a little preen. Same return value as fly(). */
+	clean(): boolean {
+		return this.perform(clean);
+	}
+
+	/** Drop what it's doing and play a set piece, unless one is already on. */
+	private perform(steps: () => Step[]): boolean {
 		if (!this.running) return false;
-		if (this.queue.some((s) => s.pose === "fly") || this.pose === "fly") return true;
+		if (this.arriving || this.setPiece) return true;
+		this.setPiece = true;
 		this.landHop();
 		if (this.stepTimer) clearTimeout(this.stepTimer);
 		this.stepTimer = undefined;
 		this.queue = [];
-		this.play(flight(this.width));
+		this.play(steps());
 		return true;
 	}
 
@@ -157,6 +181,7 @@ class PigeonHeader {
 		if (!this.running) return;
 		const step = this.queue.shift();
 		if (!step) {
+			this.setPiece = false;
 			const [min, max] = IDLE_SECONDS;
 			this.stepTimer = setTimeout(this.idle, (min + Math.random() * (max - min)) * 1000);
 			return;
@@ -175,6 +200,11 @@ class PigeonHeader {
 		const canPeck = !this.busy && this.seeds.length > 0;
 		if (canPeck && Math.random() < 0.5) {
 			this.play(peck(Math.random() < 0.7 ? 1 : 2));
+			return;
+		}
+		// A preen is a treat: rarer than the rest.
+		if (Math.random() < 0.1) {
+			this.play(clean());
 			return;
 		}
 		this.play(pick([BLINK, BLINK, GLANCE, STARE, RUFFLE, BOB]));
@@ -262,6 +292,11 @@ class PigeonHeader {
 	render(width: number): string[] {
 		if (width < WIDTH) return [];
 		this.width = width;
+		if (this.arriving) {
+			this.arriving = false;
+			this.setPiece = true;
+			setTimeout(() => this.play([...arrival(width), ...LOOK_AROUND]), 0);
+		}
 		const info = this.info();
 		const textWidth = width - WIDTH - GAP.length;
 		if (this.pose === "fly") return ["", ...this.renderFlight(width, textWidth >= 10 ? info : []), ""];
@@ -355,6 +390,14 @@ export default function pigeon(pi: ExtensionAPI) {
 		handler: async (_args, ctx) => {
 			if (!header) return;
 			if (!header.fly()) ctx.ui.notify("The pigeon is roosting. /fly works in fullscreen mode or before the chat starts.", "info");
+		},
+	});
+
+	pi.registerCommand("clean", {
+		description: "Let the pigeon have a little preen",
+		handler: async (_args, ctx) => {
+			if (!header) return;
+			if (!header.clean()) ctx.ui.notify("The pigeon is roosting. /clean works in fullscreen mode or before the chat starts.", "info");
 		},
 	});
 

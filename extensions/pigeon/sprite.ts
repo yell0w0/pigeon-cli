@@ -8,7 +8,7 @@
  * No pi imports here, so this file can be run on its own for previews.
  */
 
-import { flightFrames, standingFrame } from "./pigeon3d.ts";
+import { flightFrames, type Stance, standingFrame } from "./pigeon3d.ts";
 
 // ── Palette ─────────────────────────────────────────────────────────────
 // Change these to recolour the pigeon. Keep themes/pigeon.json in step.
@@ -372,6 +372,60 @@ export const STARE: Step[] = [
 	{ pose: "right", ms: 200 },
 ]
 
+/**
+ * /clean: a preen. The pigeon puffs up, turns its head right back over
+ * its shoulder and nibbles at its back feathers, then shakes out its
+ * feathers and smooths back down. Uses the 3D standing pigeon.
+ */
+let cleanSteps: Step[] | undefined;
+export function clean(): Step[] {
+	if (cleanSteps) return cleanSteps;
+	const deg = Math.PI / 180;
+	let seed = 1;
+	const frame = (head: number, st: Stance, ms: number): Step => ({
+		pose: "model",
+		ms,
+		fly: { pixels: standingFrame(head * deg, HEIGHT, { ...st, seed: seed++ }) },
+	});
+	const out: Step[] = [hold(0, 150)];
+	const turned = -15 * deg; // body turned a little towards you while preening
+	// Puff up.
+	for (let i = 1; i <= 4; i++) {
+		const t = i / 4;
+		out.push(frame(0, { puff: t, ruffle: 0.45 * t, bodyYaw: turned * t }, 90));
+	}
+	// Head back over the shoulder, beak down into the feathers.
+	for (let i = 1; i <= 7; i++) {
+		const t = i / 7;
+		const e = t * t * (3 - 2 * t);
+		out.push(frame(165 * e, { puff: 1, ruffle: 0.5, tuck: e, bodyYaw: turned }, 80));
+	}
+	// Nibble, nibble.
+	const nibbles = [1, -0.4, 0.8, -0.8, 0.6, -0.3, 1, -0.6, 0.4, -1];
+	for (const nib of nibbles) out.push(frame(165, { puff: 1, ruffle: 0.7, tuck: 1, nibble: nib, bodyYaw: turned }, 115));
+	// Lift a little, then back in for a few more.
+	out.push(frame(160, { puff: 1, ruffle: 0.6, tuck: 0.65, bodyYaw: turned }, 260));
+	for (const nib of [0.8, -0.6, 1, -0.4, 0.6]) {
+		out.push(frame(165, { puff: 1, ruffle: 0.8, tuck: 1, nibble: nib, bodyYaw: turned }, 115));
+	}
+	// Head back round to the front.
+	for (let i = 1; i <= 6; i++) {
+		const t = i / 6;
+		const e = t * t * (3 - 2 * t);
+		out.push(frame(165 * (1 - e), { puff: 1, ruffle: 0.7 - 0.2 * t, tuck: 1 - e, bodyYaw: turned }, 80));
+	}
+	// Shake the feathers out.
+	for (const r of [10, -10, 9, -8, 6, -4]) out.push(frame(0, { puff: 1, ruffle: 1, roll: r * deg, bodyYaw: turned }, 70));
+	// Smooth down.
+	for (let i = 1; i <= 4; i++) {
+		const t = 1 - i / 4;
+		out.push(frame(0, { puff: t, ruffle: 0.45 * t, bodyYaw: turned * t }, 100));
+	}
+	out.push(hold(0, 250), { pose: "right", ms: 250 }, { pose: "bob", ms: 160 }, { pose: "right", ms: 200 });
+	cleanSteps = out;
+	return out;
+}
+
 export const RUFFLE: Step[] = [
 	{ pose: "puffA", ms: 110 },
 	{ pose: "puffB", ms: 110 },
@@ -401,9 +455,25 @@ export const SEED_SPOTS = [13, 15, 17];
  * `width` is the header width in columns (one pixel per column).
  */
 export function flight(width: number): Step[] {
-	const steps: Step[] = [{ pose: "bob", ms: 160 }];
-	for (const f of flightFrames(width, HEIGHT, 7)) {
+	return flightSteps(width, false);
+}
+
+/**
+ * Start-up: the second half of /fly. The pigeon swoops in from the right
+ * already banking, crosses back in the distance, banks round and lands.
+ */
+export function arrival(width: number): Step[] {
+	return flightSteps(width, true);
+}
+
+function flightSteps(width: number, arriving: boolean): Step[] {
+	const steps: Step[] = arriving ? [] : [{ pose: "bob", ms: 160 }];
+	for (const f of flightFrames(width, HEIGHT, 7, arriving)) {
 		steps.push({ pose: "fly", ms: f.ms, fly: { pixels: f.pixels } });
+	}
+	if (arriving) {
+		steps.push({ pose: "right", ms: 450 });
+		return steps;
 	}
 	steps.push(
 		{ pose: "right", ms: 500 },

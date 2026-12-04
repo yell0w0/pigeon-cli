@@ -226,8 +226,11 @@ const FLAP = [38 * DEG, 8 * DEG, -24 * DEG, 8 * DEG];
  *   take off → right along the front → bank and turn away (on screen)
  *   → back left, far away and small → bank and turn towards the viewer
  *   → right along the front → flare and land.
+ *
+ * With `arrival`, only the second half plays: the pigeon appears at the
+ * right already banking, flies back far away, banks round and lands.
  */
-export function flightFrames(width: number, height: number, home: number): FlightFrame[] {
+export function flightFrames(width: number, height: number, home: number, arrival = false): FlightFrame[] {
 	const cam: Camera = {
 		scale: 1.15,
 		dist: 14,
@@ -264,7 +267,9 @@ export function flightFrames(width: number, height: number, home: number): Fligh
 
 	// Turn away, banking into the turn: the far wing dips and we see its back.
 	const turnSteps = 12;
+	let arrivalStart = 0;
 	for (let i = 0; i <= turnSteps; i++) {
+		if (i === 2) arrivalStart = frames.length;
 		const t = i / turnSteps;
 		const a = Math.PI * t;
 		const y = cruise + (farUp - cruise) * t;
@@ -288,20 +293,67 @@ export function flightFrames(width: number, height: number, home: number): Fligh
 		const t = i / steps;
 		add([xLeft + (home - xLeft) * t, cruise - 1 - (cruise - 4) * t, 0], 0, 0, 25 * t * DEG, 120);
 	}
-	return frames;
+	return arrival ? frames.slice(arrivalStart) : frames;
 }
 
 // ── Standing pigeon, for the look-around ────────────────────────────────
 
+/** Extra posture for the standing pigeon (all default to 0). */
+export interface Stance {
+	/** Feathers puffed out, 0 to 1. */
+	puff?: number;
+	/** Feathers ruffled up (messy, fluffed), 0 to 1. */
+	ruffle?: number;
+	/** Changes the ruffle pattern from frame to frame. */
+	seed?: number;
+	/** Head tucked back into the shoulder feathers, 0 to 1. */
+	tuck?: number;
+	/** Small preening nibble, -1 to 1. */
+	nibble?: number;
+	/** Body roll, for a shake (radians). */
+	roll?: number;
+	/** Body turn towards you (negative) in radians; defaults to following the head. */
+	bodyYaw?: number;
+}
+
+/** Cheap repeatable noise in [-1, 1] for a point and a seed. */
+function noise(i: number, seed: number): number {
+	const x = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453;
+	return (x - Math.floor(x)) * 2 - 1;
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const lerpVec = (a: Vec, b: Vec, t: number): Vec => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+
 /**
  * The standing pigeon with its head turned `headYaw` radians:
- * 0 looks right, PI/2 looks at you, PI looks left.
+ * 0 looks right, PI/2 looks at you, PI looks left (back over its shoulder).
  */
-function standingModel(headYaw: number): Point[] {
+function standingModel(headYaw: number, st: Stance = {}): Point[] {
+	const puff = st.puff ?? 0;
+	const ruffle = st.ruffle ?? 0;
+	const seed = st.seed ?? 0;
+	const tuck = st.tuck ?? 0;
+	const nibble = st.nibble ?? 0;
 	const pts: Point[] = [];
-	// Body, nose slightly up.
-	const body = ellipsoid([0, 0, 0], [3.0, 1.2, 1.3], () => "G");
-	for (const pt of body) pts.push({ ...pt, p: add(rotZ(pt.p, 10 * DEG), [0, 2.35, 0]) });
+	let n = 0;
+	// Ruffled feathers stick out a little and show light and dark edges.
+	const fluff = (p: Vec, out: Vec, c: string): Point => {
+		const i = n++;
+		if (ruffle <= 0) return { p, c };
+		const r = noise(i, seed) * 0.28 * ruffle;
+		const q: Vec = [p[0] + out[0] * r, p[1] + out[1] * Math.abs(r), p[2] + out[2] * r];
+		const fleck = noise(i, seed + 7);
+		const colour = fleck > 1 - 0.38 * ruffle ? "L" : fleck < -1 + 0.25 * ruffle ? "D" : c;
+		return { p: q, c: colour };
+	};
+	// Body, nose slightly up. Puffing makes it rounder and taller.
+	const grow = 1 + 0.32 * puff;
+	const bodyY = 2.35 + 0.25 * puff;
+	for (const pt of ellipsoid([0, 0, 0], [3.0 + 0.2 * puff, 1.2 * grow, 1.3 * grow], () => "G")) {
+		const out: Vec = [pt.p[0] / 3, pt.p[1] / 1.2, pt.p[2] / 1.3];
+		pts.push(fluff(add(rotZ(pt.p, 10 * DEG), [0, bodyY, 0]), out, "G"));
+	}
 	// Folded wings on both sides: light with two dark bars, dark tips.
 	for (const side of [1, -1]) {
 		for (const x of range(-2.7, 0.5, STEP * 0.8))
@@ -309,8 +361,8 @@ function standingModel(headYaw: number): Point[] {
 				if (((x + 1.1) / 1.7) ** 2 + (y / 0.6) ** 2 > 1) continue;
 				const bar = Math.abs(x + 0.45) < 0.22 || Math.abs(x + 1.25) < 0.22;
 				const c = x < -2.0 ? "D" : bar ? "D" : "L";
-				const p = add(rotZ([x, y, side * 1.22], 10 * DEG), [0, 2.4, 0]);
-				pts.push({ p, c });
+				const p = add(rotZ([x, y, side * (1.22 + 0.38 * puff)], 10 * DEG), [0, 2.4 + 0.3 * puff, 0]);
+				pts.push(fluff(p, [0, 0.4, side], c));
 			}
 	}
 	// Tail, angled down, dark band at the end.
@@ -323,22 +375,32 @@ function standingModel(headYaw: number): Point[] {
 		for (const y of range(0, 1.2, STEP)) pts.push({ p: [0.5, y, z], c: "F" });
 		for (const x of range(0.2, 1.1, STEP)) pts.push({ p: [x, 0, z], c: "F" });
 	}
-	// Neck: iridescent, turns half as far as the head.
+	// Neck: iridescent, turns half as far as the head. Tucking pulls it back.
+	const neckAt = lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.1, 3.85 + 0.2 * puff, -0.6], tuck);
+	const neckR = 1 + 0.25 * puff;
 	const neckColour = (p: Vec) => (Math.round(p[1] * 3 + Math.abs(p[2]) * 2) % 2 === 0 ? "N" : "P");
-	for (const pt of ellipsoid([0, 0, 0], [0.95, 1.25, 0.9], neckColour))
-		pts.push({ ...pt, p: add(rotY(pt.p, headYaw / 2), [2.0, 3.7, 0]) });
-	// Head, beak and eyes, turned about the neck.
+	for (const pt of ellipsoid([0, 0, 0], [0.95 * neckR, 1.25, 0.9 * neckR], neckColour)) {
+		pts.push(fluff(add(rotY(pt.p, headYaw / 2), neckAt), [pt.p[0], 0, pt.p[2]], pt.c));
+	}
+	// Head, beak and eyes. Tucked, it lies back on the shoulder with the
+	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
 		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
-		{ p: [0.45, 0.22, 0.66], c: "E" },
-		{ p: [0.45, 0.22, -0.66], c: "E" },
+		{ p: [0.45, 0.22, 0.66], c: tuck > 0.5 && nibble > 0.3 ? "D" : "E" },
+		{ p: [0.45, 0.22, -0.66], c: tuck > 0.5 && nibble > 0.3 ? "D" : "E" },
 		{ p: [0.88, 0.02, 0], c: "W" },
 		{ p: [1.15, -0.05, 0], c: "B" },
 		{ p: [1.42, -0.1, 0], c: "B" },
 		{ p: [1.15, -0.05, 0.15], c: "B" },
 		{ p: [1.15, -0.05, -0.15], c: "B" },
 	];
-	for (const pt of head) pts.push({ ...pt, p: add(rotY(pt.p, headYaw), [2.25, 5.25, 0]) });
+	const headAt = add(lerpVec([2.25, 5.25 - 0.2 * puff, 0], [-0.15, 4.3 + 0.15 * puff, -1.1], tuck), [
+		0.12 * nibble * tuck,
+		-0.12 * Math.abs(nibble) * tuck,
+		0,
+	]);
+	const headPitch = (-60 * tuck + 14 * nibble * tuck) * DEG;
+	for (const pt of head) pts.push({ ...pt, p: add(rotY(rotZ(pt.p, headPitch), headYaw), headAt) });
 	return pts;
 }
 
@@ -347,9 +409,10 @@ function add(a: Vec, b: Vec): Vec {
 }
 
 /** Pixels of the standing pigeon with its head turned `headYaw` radians. */
-export function standingFrame(headYaw: number, height: number): [number, number, string][] {
+export function standingFrame(headYaw: number, height: number, stance: Stance = {}): [number, number, string][] {
 	const cam: Camera = { scale: 1.75, dist: 14, vanishX: 9, groundRow: height - 1, horizonRow: 1 };
 	// The body turns a little towards you as the head comes round.
-	const bodyYaw = -Math.sin(headYaw) * 18 * DEG;
-	return rasterize({ pos: [9, 0, 0], yaw: bodyYaw, roll: 0, pitch: 0, flap: 0 }, cam, 18, height, standingModel(headYaw));
+	const bodyYaw = stance.bodyYaw ?? -Math.sin(headYaw) * 18 * DEG;
+	const pose = { pos: [9, 0, 0] as Vec, yaw: bodyYaw, roll: stance.roll ?? 0, pitch: 0, flap: 0 };
+	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance));
 }

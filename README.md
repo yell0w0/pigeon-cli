@@ -16,10 +16,12 @@ Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 ## What it does
 
 - **8-bit pigeon header.** Replaces pi's start-up logo with a small pixel-art pigeon (18 columns × 6 rows), drawn in half-block characters.
-- **Looks around on start-up.** The head swings smoothly from right, round to face you, then left and back. These head turns use a small 3D model of the pigeon, as do the glances and stares while it idles.
-- **Idles now and then.** Every 9 to 20 seconds it does one thing: pecks at the seeds, blinks, glances around, stares out at you, bobs, or ruffles its feathers.
+- **Flies in on start-up.** When pi opens, the pigeon swoops in from the right already banking, crosses back in the distance, banks round towards you and lands on its spot.
+- **Then looks around.** The head swings smoothly from right, round to face you, then left and back. These head turns use a small 3D model of the pigeon, as do the glances and stares while it idles.
+- **Idles now and then.** Every 9 to 20 seconds it does one thing: pecks at the seeds, blinks, glances around, stares out at you, bobs, ruffles its feathers, or now and then (a bit more rarely) has a preen.
 - **Seeds run out.** There are three seeds. A peck that misses flicks the nearest seed up so it bounces down under the beak, and the pigeon pecks straight back down to eat it. Once all three are eaten it stops pecking and only does the other moves.
 - **`/fly`.** The pigeon takes off and flies right across the header, over the text, tipped slightly so you see its back. Near the right edge it rolls the other way and banks into a turn away from you, on screen. It flies back left, small and far off, banks round towards you, and flares to land on the same spot.
+- **`/clean`.** A preen: the pigeon puffs itself up, turns its head right back over its shoulder and nibbles at its back feathers, which fluff up. Then it shakes its feathers out and smooths back down.
 - **Loader while the agent works.** The seeds turn into three dots that appear and disappear. When the run finishes, three fresh seeds are left for the pigeon to peck.
 - **Working indicator.** The spinner under the chat uses the same three dots, with a pigeon message ("strutting…", "foraging for crumbs…").
 - **`pigeon` theme.** A dark theme built from the same colours.

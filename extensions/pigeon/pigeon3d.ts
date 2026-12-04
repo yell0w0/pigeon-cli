@@ -1,11 +1,14 @@
 /**
- * A tiny 3D pigeon for /fly.
+ * A tiny 3D pigeon for /fly and the look-around.
  *
  * The bird is a cloud of coloured points (body, neck, head, tail and two
  * flapping wings). Each frame it is rotated (heading, bank and pitch),
  * placed on a flight path, projected with perspective and pixelated, then
  * given the same dark outline as the hand-drawn sprites. That lets it bank
  * and turn on screen and shrink as it flies into the distance.
+ *
+ * The same approach draws the standing pigeon for the look-around, with
+ * its head turning from right, through facing you, to left.
  *
  * Model axes: x forward (beak), y up, z towards the right wing.
  * World axes: X right across the screen, Y up, Z away from the viewer.
@@ -150,14 +153,20 @@ const TO_CAMERA: Vec = (() => {
 })();
 
 /** Pixels of one frame of the 3D pigeon: [x, y, colour], outlined. */
-export function rasterize(pose: Pose3D, cam: Camera, width: number, height: number): [number, number, string][] {
+export function rasterize(
+	pose: Pose3D,
+	cam: Camera,
+	width: number,
+	height: number,
+	points: Point[] = model(pose.flap),
+): [number, number, string][] {
 	const persp = cam.dist / (cam.dist + pose.pos[2]);
 	const s = cam.scale * persp; // pixels per model unit for this frame
 	// Model -> world: pitch about z, bank about x, then heading about y.
 	const toWorld = (v: Vec): Vec => rotY(rotX(rotZ(v, pose.pitch), pose.roll), -pose.yaw);
 	const depth = new Map<string, number>();
 	const colour = new Map<string, string>();
-	for (const pt of model(pose.flap)) {
+	for (const pt of points) {
 		const w = toWorld(pt.p);
 		let c = pt.c;
 		if (pt.under && pt.n) {
@@ -242,8 +251,16 @@ export function flightFrames(width: number, height: number, home: number): Fligh
 	// Take off: climb from the ground, nose up.
 	for (let i = 0; i <= 3; i++) add([home + i * 1.5, 3 + i, 0], 0, 0, (20 - i * 5) * DEG, 95);
 
-	// Right along the front.
-	for (let x = home + 6; x < xRight; x += 3.2) add([x, cruise, 0], 0, 0, 0);
+	// Right along the front, rolled a little so its back tips towards you.
+	// The roll eases out just before the turn, which then banks the other
+	// way: the swap makes the turn read as 3D.
+	const lean = -16 * DEG;
+	const start = home + 6;
+	for (let x = start; x < xRight; x += 3.2) {
+		const u = (x - start) / (xRight - start);
+		const k = Math.max(0, Math.min(1, u / 0.3, (1 - u) / 0.22));
+		add([x, cruise, 0], 0, lean * k * k * (3 - 2 * k), 0);
+	}
 
 	// Turn away, banking into the turn: the far wing dips and we see its back.
 	const turnSteps = 12;
@@ -272,4 +289,67 @@ export function flightFrames(width: number, height: number, home: number): Fligh
 		add([xLeft + (home - xLeft) * t, cruise - 1 - (cruise - 4) * t, 0], 0, 0, 25 * t * DEG, 120);
 	}
 	return frames;
+}
+
+// ── Standing pigeon, for the look-around ────────────────────────────────
+
+/**
+ * The standing pigeon with its head turned `headYaw` radians:
+ * 0 looks right, PI/2 looks at you, PI looks left.
+ */
+function standingModel(headYaw: number): Point[] {
+	const pts: Point[] = [];
+	// Body, nose slightly up.
+	const body = ellipsoid([0, 0, 0], [3.0, 1.2, 1.3], () => "G");
+	for (const pt of body) pts.push({ ...pt, p: add(rotZ(pt.p, 10 * DEG), [0, 2.35, 0]) });
+	// Folded wings on both sides: light with two dark bars, dark tips.
+	for (const side of [1, -1]) {
+		for (const x of range(-2.7, 0.5, STEP * 0.8))
+			for (const y of range(-0.45, 0.55, STEP * 0.8)) {
+				if (((x + 1.1) / 1.7) ** 2 + (y / 0.6) ** 2 > 1) continue;
+				const bar = Math.abs(x + 0.45) < 0.22 || Math.abs(x + 1.25) < 0.22;
+				const c = x < -2.0 ? "D" : bar ? "D" : "L";
+				const p = add(rotZ([x, y, side * 1.22], 10 * DEG), [0, 2.4, 0]);
+				pts.push({ p, c });
+			}
+	}
+	// Tail, angled down, dark band at the end.
+	for (const t of range(0, 2.3, STEP * 0.8)) {
+		const half = 0.45 + 0.25 * t;
+		for (const z of range(-half, half, STEP * 0.8)) pts.push({ p: [-2.7 - t, 1.95 - 0.3 * t, z], c: t > 1.4 ? "D" : "G" });
+	}
+	// Legs and feet.
+	for (const z of [-0.45, 0.45]) {
+		for (const y of range(0, 1.2, STEP)) pts.push({ p: [0.5, y, z], c: "F" });
+		for (const x of range(0.2, 1.1, STEP)) pts.push({ p: [x, 0, z], c: "F" });
+	}
+	// Neck: iridescent, turns half as far as the head.
+	const neckColour = (p: Vec) => (Math.round(p[1] * 3 + Math.abs(p[2]) * 2) % 2 === 0 ? "N" : "P");
+	for (const pt of ellipsoid([0, 0, 0], [0.95, 1.25, 0.9], neckColour))
+		pts.push({ ...pt, p: add(rotY(pt.p, headYaw / 2), [2.0, 3.7, 0]) });
+	// Head, beak and eyes, turned about the neck.
+	const head: Point[] = [
+		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
+		{ p: [0.45, 0.22, 0.66], c: "E" },
+		{ p: [0.45, 0.22, -0.66], c: "E" },
+		{ p: [0.88, 0.02, 0], c: "W" },
+		{ p: [1.15, -0.05, 0], c: "B" },
+		{ p: [1.42, -0.1, 0], c: "B" },
+		{ p: [1.15, -0.05, 0.15], c: "B" },
+		{ p: [1.15, -0.05, -0.15], c: "B" },
+	];
+	for (const pt of head) pts.push({ ...pt, p: add(rotY(pt.p, headYaw), [2.25, 5.25, 0]) });
+	return pts;
+}
+
+function add(a: Vec, b: Vec): Vec {
+	return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+/** Pixels of the standing pigeon with its head turned `headYaw` radians. */
+export function standingFrame(headYaw: number, height: number): [number, number, string][] {
+	const cam: Camera = { scale: 1.75, dist: 14, vanishX: 9, groundRow: height - 1, horizonRow: 1 };
+	// The body turns a little towards you as the head comes round.
+	const bodyYaw = -Math.sin(headYaw) * 18 * DEG;
+	return rasterize({ pos: [9, 0, 0], yaw: bodyYaw, roll: 0, pitch: 0, flap: 0 }, cam, 18, height, standingModel(headYaw));
 }

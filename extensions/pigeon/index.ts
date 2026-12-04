@@ -222,6 +222,10 @@ class PigeonHeader {
 	}
 
 	private sprite(): string[] {
+		if (this.pose === "model") {
+			const frame = { pose: this.pose, seeds: this.seeds, hop: this.hop, fly: this.flying };
+			return renderGrid(compose(frame), this.colorMode(), PALETTE);
+		}
 		const key = [this.pose, this.seeds.join(","), this.hop ? `${this.hop.x}/${this.hop.lift}` : ""].join(":");
 		let lines = this.cache.get(key);
 		if (!lines) {

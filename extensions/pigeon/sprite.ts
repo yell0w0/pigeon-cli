@@ -8,7 +8,7 @@
  * No pi imports here, so this file can be run on its own for previews.
  */
 
-import { flightFrames } from "./flight3d.ts";
+import { flightFrames, standingFrame } from "./pigeon3d.ts";
 
 // ── Palette ─────────────────────────────────────────────────────────────
 // Change these to recolour the pigeon. Keep themes/pigeon.json in step.
@@ -32,8 +32,6 @@ export const HEIGHT = 12;
 const GROUND = HEIGHT - 1;
 
 type Grid = string[];
-
-const mirror = (g: Grid): Grid => g.map((row) => [...row].reverse().join(""));
 
 // Body facing right, without neck or head. "." is transparent.
 const BODY: Grid = [
@@ -118,16 +116,6 @@ const HEAD_RIGHT_BLINK: Grid = [
 	"KGGGWB",
 ];
 
-const HEAD_LEFT = mirror(HEAD_RIGHT);
-
-// Looking straight out of the screen: both eyes, beak in the middle.
-const HEAD_FRONT: Grid = [
-	".KKK.",
-	"KEGEK",
-	"KGWGK",
-	".KBK.",
-];
-
 // Head tipped down to the ground for a peck.
 const HEAD_PECK: Grid = [
 	".KKK.",
@@ -136,22 +124,21 @@ const HEAD_PECK: Grid = [
 	"..B..",
 ];
 
-/** The pigeon in the air: pre-rendered pixels from flight3d.ts. */
+/** The pigeon in the air: pre-rendered pixels from pigeon3d.ts. */
 export interface Flight {
 	pixels: [number, number, string][];
 }
 
 export type Pose =
 	| "right"
-	| "left"
-	| "front"
 	| "blink"
 	| "bob"
 	| "peckHalf"
 	| "peckDown"
 	| "puffA"
 	| "puffB"
-	| "fly"; // in the air: see Frame.fly
+	| "fly" // in the air: see Frame.fly
+	| "model"; // the 3D standing pigeon (look-around): see Frame.fly
 
 export interface Frame {
 	pose: Pose;
@@ -184,7 +171,7 @@ export const BEAK_X = 15;
 /** Draw just the pigeon (no seeds) for a pose. */
 function composeBird(pose: Pose, fly: Flight | undefined, width = WIDTH): string[][] {
 	const c = blank(width);
-	if (pose === "fly") {
+	if (pose === "fly" || pose === "model") {
 		for (const [x, y, colour] of fly?.pixels ?? []) if (x >= 0 && x < width && y >= 0 && y < HEIGHT) c[y][x] = colour;
 		return c;
 	}
@@ -194,14 +181,6 @@ function composeBird(pose: Pose, fly: Flight | undefined, width = WIDTH): string
 		case "blink":
 			stamp(c, NECK_UP, 9, 3);
 			stamp(c, pose === "blink" ? HEAD_RIGHT_BLINK : HEAD_RIGHT, 9, 0);
-			break;
-		case "left":
-			stamp(c, NECK_UP, 9, 3);
-			stamp(c, HEAD_LEFT, 8, 0);
-			break;
-		case "front":
-			stamp(c, NECK_UP, 9, 3);
-			stamp(c, HEAD_FRONT, 9, 0);
 			break;
 		case "bob":
 			stamp(c, NECK_UP, 10, 4);
@@ -310,17 +289,47 @@ export interface Step {
 	fly?: Flight;
 }
 
-/** Played once on start-up: the pigeon looks around, via the front. */
+/**
+ * Head turns use the 3D standing pigeon, so the head swings smoothly
+ * round through facing you. `from` and `to` are degrees: 0 right,
+ * 90 facing you, 180 left.
+ */
+const frameCache = new Map<number, Flight>();
+function turnHead(from: number, to: number, steps: number, ms: number): Step[] {
+	const out: Step[] = [];
+	for (let i = 1; i <= steps; i++) {
+		const t = i / steps;
+		const eased = t * t * (3 - 2 * t);
+		const deg = Math.round(from + (to - from) * eased);
+		let frame = frameCache.get(deg);
+		if (!frame) {
+			frame = { pixels: standingFrame((deg * Math.PI) / 180, HEIGHT) };
+			frameCache.set(deg, frame);
+		}
+		out.push({ pose: "model", ms, fly: frame });
+	}
+	return out;
+}
+
+const hold = (deg: number, ms: number): Step => ({ ...turnHead(deg, deg, 1, ms)[0] });
+
+/** Played once on start-up: the pigeon looks around, via facing you. */
 export const LOOK_AROUND: Step[] = [
 	{ pose: "right", ms: 600 },
-	{ pose: "front", ms: 350 },
-	{ pose: "left", ms: 800 },
-	{ pose: "front", ms: 300 },
-	{ pose: "right", ms: 600 },
-	{ pose: "front", ms: 250 },
-	{ pose: "left", ms: 450 },
-	{ pose: "front", ms: 250 },
-	{ pose: "right", ms: 700 },
+	hold(0, 120),
+	...turnHead(0, 90, 5, 55),
+	hold(90, 380),
+	...turnHead(90, 180, 5, 55),
+	hold(180, 750),
+	...turnHead(180, 90, 4, 55),
+	hold(90, 250),
+	...turnHead(90, 0, 4, 55),
+	hold(0, 550),
+	...turnHead(0, 160, 4, 45),
+	hold(160, 380),
+	...turnHead(160, 0, 4, 45),
+	hold(0, 300),
+	{ pose: "right", ms: 400 },
 	{ pose: "blink", ms: 140 },
 	{ pose: "right", ms: 400 },
 	{ pose: "bob", ms: 180 },
@@ -346,16 +355,22 @@ export const BLINK: Step[] = [
 ];
 
 export const GLANCE: Step[] = [
-	{ pose: "front", ms: 250 },
-	{ pose: "left", ms: 1100 },
-	{ pose: "front", ms: 250 },
+	hold(0, 100),
+	...turnHead(0, 180, 7, 55),
+	hold(180, 1100),
+	...turnHead(180, 0, 7, 55),
+	hold(0, 150),
 	{ pose: "right", ms: 200 },
-];
+]
 
 export const STARE: Step[] = [
-	{ pose: "front", ms: 1400 },
+	hold(0, 100),
+	...turnHead(0, 90, 5, 60),
+	hold(90, 1400),
+	...turnHead(90, 0, 5, 60),
+	hold(0, 150),
 	{ pose: "right", ms: 200 },
-];
+]
 
 export const RUFFLE: Step[] = [
 	{ pose: "puffA", ms: 110 },
@@ -381,7 +396,7 @@ export const SEED_SPOTS = [13, 15, 17];
 /**
  * /fly: the pigeon takes off, flies right across the header, banks and
  * turns away on screen, comes back far off and small, banks round towards
- * the viewer and lands on the same spot. See flight3d.ts.
+ * the viewer and lands on the same spot. See pigeon3d.ts.
  *
  * `width` is the header width in columns (one pixel per column).
  */

@@ -16,10 +16,10 @@ Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 ## What it does
 
 - **8-bit pigeon header.** Replaces pi's start-up logo with a small pixel-art pigeon (18 columns × 6 rows), drawn in half-block characters.
-- **Looks around on start-up.** It turns its head right, to the front, then left, and back again, then blinks and bobs.
+- **Looks around on start-up.** The head swings smoothly from right, round to face you, then left and back. These head turns use a small 3D model of the pigeon, as do the glances and stares while it idles.
 - **Idles now and then.** Every 9 to 20 seconds it does one thing: pecks at the seeds, blinks, glances around, stares out at you, bobs, or ruffles its feathers.
 - **Seeds run out.** There are three seeds. A peck that misses flicks the nearest seed up so it bounces down under the beak, and the pigeon pecks straight back down to eat it. Once all three are eaten it stops pecking and only does the other moves.
-- **`/fly`.** The pigeon takes off and flies right across the header, over the text. Near the right edge it banks and turns away from you, on screen. It flies back left, small and far off, banks round towards you, and flares to land on the same spot. The flight uses a tiny 3D pigeon drawn in the same 8-bit style, so it really tilts into the turns.
+- **`/fly`.** The pigeon takes off and flies right across the header, over the text, tipped slightly so you see its back. Near the right edge it rolls the other way and banks into a turn away from you, on screen. It flies back left, small and far off, banks round towards you, and flares to land on the same spot.
 - **Loader while the agent works.** The seeds turn into three dots that appear and disappear. When the run finishes, three fresh seeds are left for the pigeon to peck.
 - **Working indicator.** The spinner under the chat uses the same three dots, with a pigeon message ("strutting…", "foraging for crumbs…").
 - **`pigeon` theme.** A dark theme built from the same colours.
@@ -68,6 +68,6 @@ Timing is set at the top of `extensions/pigeon/index.ts`: `IDLE_SECONDS` sets ho
 ```
 extensions/pigeon/index.ts   header, animation timing and working indicator
 extensions/pigeon/sprite.ts  pixel data, poses, half-block renderer
-extensions/pigeon/flight3d.ts  3D pigeon and flight path for /fly
+extensions/pigeon/pigeon3d.ts  3D pigeon: /fly and the look-around
 themes/pigeon.json           pi theme
 ```

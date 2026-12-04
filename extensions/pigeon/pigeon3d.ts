@@ -24,6 +24,11 @@ interface Point {
 	under?: string;
 	/** Surface normal for two-sided parts (wings, tail). */
 	n?: Vec;
+	/**
+	 * Small details (the eyes): drawn over anything else on that pixel
+	 * while `n` faces the camera, and not at all when it faces away.
+	 */
+	onTop?: boolean;
 }
 
 const STEP = 0.22;
@@ -180,9 +185,15 @@ export function rasterize(
 		const py = Math.round(sy);
 		if (px < 0 || px >= width || py < 0 || py >= height) continue;
 		const key = `${px},${py}`;
+		let z = w[2];
+		if (pt.onTop && pt.n) {
+			const n = toWorld(pt.n);
+			if (n[0] * TO_CAMERA[0] + n[1] * TO_CAMERA[1] + n[2] * TO_CAMERA[2] < -0.3) continue;
+			z -= 3;
+		}
 		const d = depth.get(key);
-		if (d === undefined || w[2] < d) {
-			depth.set(key, w[2]);
+		if (d === undefined || z < d) {
+			depth.set(key, z);
 			colour.set(key, c);
 		}
 	}
@@ -437,13 +448,11 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
 		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
-		{ p: [0.45, 0.22, 0.66], c: eye },
-		{ p: [0.45, 0.22, -0.66], c: eye },
+		{ p: [0.45, 0.22, 0.66], c: eye, onTop: true, n: [0.35, 0.2, 1] },
+		{ p: [0.45, 0.22, -0.66], c: eye, onTop: true, n: [0.35, 0.2, -1] },
 		{ p: [0.88, 0.02, 0], c: "W" },
 		{ p: [1.15, -0.05, 0], c: "B" },
 		{ p: [1.42, -0.1, 0], c: "B" },
-		{ p: [1.15, -0.05, 0.15], c: "B" },
-		{ p: [1.15, -0.05, -0.15], c: "B" },
 	];
 	// Pecking puts the beak tip on the ground at PECK_X.
 	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
@@ -459,7 +468,8 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// Cocking the head also slides it towards that side and down a touch.
 	const cock = rotY([0, -0.35 * Math.abs(Math.sin(headTilt)), -1.1 * Math.sin(headTilt)], headYaw);
 	headAt = add(headAt, cock);
-	for (const pt of head) pts.push({ ...pt, p: add(rotY(rotZ(rotX(pt.p, headTilt), headPitch), headYaw), headAt) });
+	const turn = (v: Vec): Vec => rotY(rotZ(rotX(v, headTilt), headPitch), headYaw);
+	for (const pt of head) pts.push({ ...pt, p: add(turn(pt.p), headAt), n: pt.n && turn(pt.n) });
 	return pts;
 }
 

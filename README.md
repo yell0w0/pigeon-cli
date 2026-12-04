@@ -18,7 +18,7 @@ Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 - **8-bit pigeon header.** Replaces pi's start-up logo with a small pixel-art pigeon (18 columns × 6 rows), drawn in half-block characters.
 - **Looks around on start-up.** It turns its head right, to the front, then left, and back again, then blinks and bobs.
 - **Idles now and then.** Every 9 to 20 seconds it does one thing: pecks at the seeds, blinks, glances around, stares out at you, bobs, or ruffles its feathers.
-- **Seeds run out.** There are three seeds. A peck that misses nudges the nearest seed closer. Once all three are eaten it stops pecking and only does the other moves.
+- **Seeds run out.** There are three seeds. A peck that misses flicks the nearest seed up; it lands one pixel closer and bounces. Once all three are eaten it stops pecking and only does the other moves.
 - **Loader while the agent works.** The seeds turn into three dots that appear and disappear. When the run finishes, three fresh seeds are left for the pigeon to peck.
 - **Working indicator.** The spinner under the chat uses the same three dots, with a pigeon message ("strutting…", "foraging for crumbs…").
 - **`pigeon` theme.** A dark theme built from the same colours.

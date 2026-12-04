@@ -149,6 +149,8 @@ export interface Frame {
 	pose: Pose;
 	/** Seed x positions on the ground row. */
 	seeds: number[];
+	/** A seed in the air: x position and pixels above the ground. */
+	hop?: { x: number; lift: number };
 }
 
 function blank(): string[][] {
@@ -207,8 +209,23 @@ export function compose(frame: Frame): string[][] {
 			stamp(c, HEAD_PECK, BEAK_X - 2, 7);
 			break;
 	}
+	// Drawn last so a bouncing seed shows in front of the beak.
+	if (frame.hop && frame.hop.x >= 0 && frame.hop.x < WIDTH) c[GROUND - frame.hop.lift][frame.hop.x] = "C";
 	return c;
 }
+
+/**
+ * A missed seed is flicked up, lands one pixel closer and bounces once.
+ * Each entry: [step towards the beak (0 or 1), lift in pixels, ms].
+ */
+export const SEED_HOP: [number, number, number][] = [
+	[0, 1, 60],
+	[1, 2, 90],
+	[1, 1, 70],
+	[1, 0, 90],
+	[1, 1, 70],
+	[1, 0, 0],
+];
 
 // ── Rendering ───────────────────────────────────────────────────────────
 

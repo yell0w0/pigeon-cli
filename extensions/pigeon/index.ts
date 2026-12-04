@@ -30,6 +30,7 @@ import {
 	peck,
 	RUFFLE,
 	renderGrid,
+	SEED_HOP,
 	SEED_SPOTS,
 	STARE,
 	type Step,
@@ -67,6 +68,8 @@ class PigeonHeader {
 	private stepTimer: ReturnType<typeof setTimeout> | undefined;
 	private loaderTimer: ReturnType<typeof setInterval> | undefined;
 	private loaderFrame = 0;
+	private hop: { x: number; lift: number } | undefined;
+	private hopTimer: ReturnType<typeof setTimeout> | undefined;
 	private running = false;
 	private busy = false;
 	private cache = new Map<string, string[]>();
@@ -89,6 +92,7 @@ class PigeonHeader {
 		this.running = false;
 		this.queue = [];
 		this.stopLoader();
+		this.landHop();
 		if (this.stepTimer) clearTimeout(this.stepTimer);
 		this.stepTimer = undefined;
 		this.pose = "right";
@@ -103,6 +107,7 @@ class PigeonHeader {
 			// Drop any queued pecks: the seeds are a loader now.
 			this.queue = this.queue.filter((s) => !s.pose.startsWith("peck"));
 			if (this.pose.startsWith("peck")) this.pose = "right";
+			this.landHop();
 			this.loaderFrame = 0;
 			this.seeds = [];
 			this.loaderTimer = setInterval(() => {
@@ -154,20 +159,49 @@ class PigeonHeader {
 		this.play(pick([BLINK, BLINK, GLANCE, STARE, RUFFLE, BOB]));
 	};
 
-	/** Eat the seed under the beak, or nudge the nearest one closer. */
+	/** Eat the seed under the beak, or flick the nearest one closer. */
 	private eat(): void {
+		this.landHop();
 		if (this.busy || this.seeds.length === 0) return;
 		const nearest = this.seeds.reduce((a, b) => (Math.abs(a - BEAK_X) <= Math.abs(b - BEAK_X) ? a : b));
-		if (nearest === BEAK_X) this.seeds = this.seeds.filter((x) => x !== nearest);
-		else this.seeds = this.seeds.map((x) => (x === nearest ? x + Math.sign(BEAK_X - x) : x));
+		this.seeds = this.seeds.filter((x) => x !== nearest);
+		if (nearest !== BEAK_X) this.startHop(nearest, Math.sign(BEAK_X - nearest));
+	}
+
+	/** Lift a missed seed, drop it one pixel closer and let it bounce. */
+	private startHop(from: number, dir: number): void {
+		let i = 0;
+		const tick = () => {
+			const [moved, lift, ms] = SEED_HOP[i++];
+			const x = from + moved * dir;
+			if (i >= SEED_HOP.length) {
+				this.hop = undefined;
+				this.hopTimer = undefined;
+				this.seeds = [...this.seeds, x].sort((a, b) => a - b);
+			} else {
+				this.hop = { x, lift };
+				this.hopTimer = setTimeout(tick, ms);
+			}
+			this.tui.requestRender();
+		};
+		tick();
+	}
+
+	/** Finish a hop at once: the seed lands where it was heading. */
+	private landHop(): void {
+		if (!this.hopTimer) return;
+		clearTimeout(this.hopTimer);
+		this.hopTimer = undefined;
+		if (this.hop) this.seeds = [...this.seeds, this.hop.x].sort((a, b) => a - b);
+		this.hop = undefined;
 	}
 
 	private sprite(): string[] {
-		const key = `${this.pose}:${this.seeds.join(",")}`;
+		const key = `${this.pose}:${this.seeds.join(",")}:${this.hop ? `${this.hop.x}/${this.hop.lift}` : ""}`;
 		let lines = this.cache.get(key);
 		if (!lines) {
 			const mode = this.theme.getColorMode?.() ?? "truecolor";
-			lines = renderGrid(compose({ pose: this.pose, seeds: this.seeds }), mode, PALETTE);
+			lines = renderGrid(compose({ pose: this.pose, seeds: this.seeds, hop: this.hop }), mode, PALETTE);
 			this.cache.set(key, lines);
 		}
 		return lines;

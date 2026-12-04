@@ -222,7 +222,6 @@ export type Pose =
 	| "peckDown"
 	| "puffA"
 	| "puffB"
-	| "standLeft" // whole body turned to face left
 	| "fly"; // in the air: see Frame.fly
 
 export interface Frame {
@@ -235,8 +234,8 @@ export interface Frame {
 	fly?: Flight;
 }
 
-function blank(): string[][] {
-	return Array.from({ length: HEIGHT }, () => Array.from({ length: WIDTH }, () => "."));
+function blank(width = WIDTH): string[][] {
+	return Array.from({ length: HEIGHT }, () => Array.from({ length: width }, () => "."));
 }
 
 function stamp(canvas: string[][], grid: Grid, ox: number, oy: number): void {
@@ -245,7 +244,7 @@ function stamp(canvas: string[][], grid: Grid, ox: number, oy: number): void {
 			const c = grid[y][x];
 			const cy = oy + y;
 			const cx = ox + x;
-			if (c !== "." && cy >= 0 && cy < HEIGHT && cx >= 0 && cx < WIDTH) canvas[cy][cx] = c;
+			if (c !== "." && cy >= 0 && cy < HEIGHT && cx >= 0 && cx < canvas[0].length) canvas[cy][cx] = c;
 		}
 	}
 }
@@ -254,8 +253,8 @@ function stamp(canvas: string[][], grid: Grid, ox: number, oy: number): void {
 export const BEAK_X = 15;
 
 /** Draw just the pigeon (no seeds) for a pose. */
-function composeBird(pose: Pose, fly: Flight | undefined): string[][] {
-	const c = blank();
+function composeBird(pose: Pose, fly: Flight | undefined, width = WIDTH): string[][] {
+	const c = blank(width);
 	if (pose === "fly") {
 		if (fly) {
 			const [up, down] = FLY_SPRITES[fly.size];
@@ -264,7 +263,6 @@ function composeBird(pose: Pose, fly: Flight | undefined): string[][] {
 		}
 		return c;
 	}
-	if (pose === "standLeft") return composeBird("right", undefined).map((row) => [...row].reverse());
 	stamp(c, pose === "puffA" ? BODY_PUFF_A : pose === "puffB" ? BODY_PUFF_B : BODY, 0, 0);
 	switch (pose) {
 		case "right":
@@ -301,14 +299,17 @@ function composeBird(pose: Pose, fly: Flight | undefined): string[][] {
 	return c;
 }
 
-/** Build the pixel grid for one frame. */
-export function compose(frame: Frame): string[][] {
-	const c = blank();
-	for (const x of frame.seeds) if (x >= 0 && x < WIDTH) c[GROUND][x] = "C";
-	const bird = composeBird(frame.pose, frame.fly);
-	for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) if (bird[y][x] !== ".") c[y][x] = bird[y][x];
+/**
+ * Build the pixel grid for one frame. `width` widens the canvas to the
+ * right (the pigeon stays at the left) so it can fly across the header.
+ */
+export function compose(frame: Frame, width = WIDTH): string[][] {
+	const c = blank(width);
+	for (const x of frame.seeds) if (x >= 0 && x < width) c[GROUND][x] = "C";
+	const bird = composeBird(frame.pose, frame.fly, width);
+	for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < width; x++) if (bird[y][x] !== ".") c[y][x] = bird[y][x];
 	// Drawn last so a bouncing seed shows in front of the beak.
-	if (frame.hop && frame.hop.x >= 0 && frame.hop.x < WIDTH) c[GROUND - frame.hop.lift][frame.hop.x] = "C";
+	if (frame.hop && frame.hop.x >= 0 && frame.hop.x < width) c[GROUND - frame.hop.lift][frame.hop.x] = "C";
 	return c;
 }
 
@@ -347,22 +348,30 @@ function sgr(hex: string, layer: "fg" | "bg", mode: ColorMode): string {
 
 const RESET = "\x1b[0m";
 
-/** Render a pixel grid to terminal lines (HEIGHT / 2 lines, WIDTH columns each). */
-export function renderGrid(grid: string[][], mode: ColorMode = "truecolor", palette = PALETTE): string[] {
-	const lines: string[] = [];
+/**
+ * Render a pixel grid to terminal cells: one array per text row, one entry
+ * per column. An empty string means no pixel there (the cell is free).
+ */
+export function renderCells(grid: string[][], mode: ColorMode = "truecolor", palette = PALETTE): string[][] {
+	const rows: string[][] = [];
 	for (let y = 0; y < grid.length; y += 2) {
-		let line = "";
-		for (let x = 0; x < WIDTH; x++) {
+		const row: string[] = [];
+		for (let x = 0; x < grid[y].length; x++) {
 			const top = palette[grid[y][x]];
 			const bottom = palette[grid[y + 1]?.[x] ?? "."];
-			if (top && bottom) line += `${sgr(top, "fg", mode)}${sgr(bottom, "bg", mode)}▀${RESET}`;
-			else if (top) line += `${sgr(top, "fg", mode)}▀${RESET}`;
-			else if (bottom) line += `${sgr(bottom, "fg", mode)}▄${RESET}`;
-			else line += " ";
+			if (top && bottom) row.push(`${sgr(top, "fg", mode)}${sgr(bottom, "bg", mode)}▀${RESET}`);
+			else if (top) row.push(`${sgr(top, "fg", mode)}▀${RESET}`);
+			else if (bottom) row.push(`${sgr(bottom, "fg", mode)}▄${RESET}`);
+			else row.push("");
 		}
-		lines.push(line);
+		rows.push(row);
 	}
-	return lines;
+	return rows;
+}
+
+/** Render a pixel grid to terminal lines (HEIGHT / 2 lines). */
+export function renderGrid(grid: string[][], mode: ColorMode = "truecolor", palette = PALETTE): string[] {
+	return renderCells(grid, mode, palette).map((row) => row.map((cell) => cell || " ").join(""));
 }
 
 // ── Animation scripts ───────────────────────────────────────────────────
@@ -445,16 +454,15 @@ export const BOB: Step[] = [
 export const SEED_SPOTS = [13, 15, 17];
 
 /**
- * /fly: turn round, take off to the left and shrink into the distance,
- * circle back far away (small, flying right), swoop in from the right,
- * land on the same spot and turn back to face right.
+ * /fly: take off to the right and fly out across the header (over the
+ * text), getting smaller as it goes. Circle back far away along the top,
+ * right to left, then come round from the left, growing, and land on the
+ * same spot facing right.
+ *
+ * `width` is the header width in columns (one pixel per column).
  */
-export function flight(): Step[] {
-	const steps: Step[] = [
-		{ pose: "front", ms: 250 },
-		{ pose: "left", ms: 250 },
-		{ pose: "standLeft", ms: 350 },
-	];
+export function flight(width: number): Step[] {
+	const steps: Step[] = [{ pose: "bob", ms: 160 }];
 	let flap = 0;
 	const fly = (size: FlySize, facing: "left" | "right", path: [number, number][], ms: number) => {
 		for (const [x, y] of path) {
@@ -462,23 +470,30 @@ export function flight(): Step[] {
 			steps.push({ pose: "fly", ms, fly: { size, wings, facing, x, y } });
 		}
 	};
-	// Take off to the left, getting smaller as it goes further away.
-	fly("close", "left", [[0, 3], [0, 2], [-1, 1], [-3, 0]], 110);
-	fly("mid", "left", [[-1, 2], [-3, 1], [-5, 1], [-7, 0], [-9, 0], [-11, 0]], 110);
-	steps.push({ pose: "fly", ms: 500 }); // out of sight
-	// Circle back, far away, across the top.
-	const far: [number, number][] = [];
-	for (let x = -5; x <= WIDTH; x++) far.push([x, x < 2 ? 2 : x < 8 ? 1 : x < 13 ? 0 : 1]);
-	fly("far", "right", far, 100);
-	steps.push({ pose: "fly", ms: 400 });
-	// Swoop back in from the right, coming closer.
-	fly("mid", "left", [[WIDTH, 0], [16, 0], [14, 1], [12, 1], [10, 2]], 110);
-	fly("close", "left", [[3, 0], [2, 1], [1, 2], [0, 3]], 120);
+	const stride = (n: number) => Math.max(2, Math.round(width / n));
+
+	// Take off and head right, over the text.
+	fly("close", "right", [[0, 3], [1, 2], [3, 1], [5, 0], [8, 0], [11, 0], [14, 0]], 110);
+	const out: [number, number][] = [];
+	for (let x = 22; x < width + 2; x += stride(28)) out.push([x, x < width / 2 ? 0 : 1]);
+	fly("mid", "right", out, 110);
+	steps.push({ pose: "fly", ms: 450 }); // out of sight
+
+	// The far side of the circle: small, along the top, right to left.
+	const back: [number, number][] = [];
+	for (let x = width; x > -6; x -= stride(32)) back.push([x, Math.round(1 + Math.sin(x / 9))]);
+	fly("far", "left", back, 100);
+	steps.push({ pose: "fly", ms: 350 });
+
+	// Come round on the near side from the left and land.
+	fly("mid", "right", [[-9, 0], [-6, 1], [-3, 2]], 110);
+	fly("close", "right", [[-7, 1], [-4, 2], [-2, 3], [0, 3]], 120);
 	steps.push(
-		{ pose: "standLeft", ms: 700 },
-		{ pose: "front", ms: 300 },
-		{ pose: "right", ms: 400 },
+		{ pose: "right", ms: 500 },
 		{ pose: "bob", ms: 160 },
+		{ pose: "right", ms: 160 },
+		{ pose: "bob", ms: 160 },
+		{ pose: "blink", ms: 130 },
 		{ pose: "right", ms: 200 },
 	);
 	return steps;

@@ -31,6 +31,7 @@ import {
 	type Pose,
 	peck,
 	RUFFLE,
+	renderCells,
 	renderGrid,
 	SEED_HOP,
 	SEED_SPOTS,
@@ -72,6 +73,7 @@ class PigeonHeader {
 	private loaderFrame = 0;
 	private hop: { x: number; lift: number; to: number } | undefined;
 	private flying: Flight | undefined;
+	private width = 80;
 	private hopTimer: ReturnType<typeof setTimeout> | undefined;
 	private running = false;
 	private busy = false;
@@ -113,7 +115,7 @@ class PigeonHeader {
 		if (this.stepTimer) clearTimeout(this.stepTimer);
 		this.stepTimer = undefined;
 		this.queue = [];
-		this.play(flight());
+		this.play(flight(this.width));
 		return true;
 	}
 
@@ -220,46 +222,68 @@ class PigeonHeader {
 	}
 
 	private sprite(): string[] {
-		const f = this.flying;
-		const key = [
-			this.pose,
-			this.seeds.join(","),
-			this.hop ? `${this.hop.x}/${this.hop.lift}` : "",
-			f ? `${f.size}/${f.wings}/${f.facing}/${f.x}/${f.y}` : "",
-		].join(":");
+		const key = [this.pose, this.seeds.join(","), this.hop ? `${this.hop.x}/${this.hop.lift}` : ""].join(":");
 		let lines = this.cache.get(key);
 		if (!lines) {
-			const mode = this.theme.getColorMode?.() ?? "truecolor";
-			lines = renderGrid(compose({ pose: this.pose, seeds: this.seeds, hop: this.hop, fly: this.flying }), mode, PALETTE);
+			const frame = { pose: this.pose, seeds: this.seeds, hop: this.hop };
+			lines = renderGrid(compose(frame), this.colorMode(), PALETTE);
 			this.cache.set(key, lines);
 		}
 		return lines;
 	}
 
-	private info(): string[] {
+	private colorMode() {
+		return this.theme.getColorMode?.() ?? "truecolor";
+	}
+
+	/** Header text, as runs of [style, text] per line. */
+	private info(): [(s: string) => string, string][][] {
 		const t = this.theme;
 		const home = homedir();
 		const cwd = this.cwd.startsWith(home) ? `~${this.cwd.slice(home.length)}` : this.cwd;
+		const dim = (s: string) => t.fg("dim", s);
 		return [
-			"",
-			`${t.bold(t.fg("accent", "pigeon"))}${t.fg("dim", ` · pi v${VERSION}`)}`,
-			t.fg("muted", "a pi harness · coo coo"),
-			t.fg("dim", cwd),
-			t.fg("dim", "/ commands · ! bash · esc interrupt"),
-			"",
+			[],
+			[
+				[(s) => t.bold(t.fg("accent", s)), "pigeon"],
+				[dim, ` · pi v${VERSION}`],
+			],
+			[[(s) => t.fg("muted", s), "a pi harness · coo coo"]],
+			[[dim, cwd]],
+			[[dim, "/ commands · ! bash · esc interrupt"]],
+			[],
 		];
 	}
 
 	render(width: number): string[] {
 		if (width < WIDTH) return [];
+		this.width = width;
 		const info = this.info();
 		const textWidth = width - WIDTH - GAP.length;
+		if (this.pose === "fly") return ["", ...this.renderFlight(width, textWidth >= 10 ? info : []), ""];
 		const lines = this.sprite().map((line, i) => {
-			const text = info[i] ?? "";
+			const text = (info[i] ?? []).map(([style, str]) => style(str)).join("");
 			if (textWidth < 10 || !text) return line;
 			return `${line}${GAP}${truncateToWidth(text, textWidth)}`;
 		});
 		return ["", ...lines, ""];
+	}
+
+	/**
+	 * Mid-flight the canvas spans the whole header. Where the pigeon is, its
+	 * pixels are drawn; everywhere else the header text shows through.
+	 */
+	private renderFlight(width: number, info: [(s: string) => string, string][][]): string[] {
+		const frame = { pose: this.pose, seeds: this.seeds, hop: this.hop, fly: this.flying };
+		const cells = renderCells(compose(frame, width), this.colorMode(), PALETTE);
+		const textStart = WIDTH + GAP.length;
+		return cells.map((row, i) => {
+			const text: string[] = [];
+			for (const [style, str] of info[i] ?? []) for (const ch of str) text.push(style(ch));
+			let line = "";
+			for (let x = 0; x < width; x++) line += row[x] || text[x - textStart] || " ";
+			return line;
+		});
 	}
 
 	invalidate(): void {

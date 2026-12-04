@@ -1,5 +1,6 @@
 /**
- * 8-bit pigeon sprite: pixel data, poses and a half-block renderer.
+ * 8-bit pigeon: poses, animation scripts and a half-block renderer.
+ * The pigeon itself is drawn by the small 3D model in pigeon3d.ts.
  *
  * Every terminal row shows two pixel rows using "▀" (top pixel in the
  * foreground colour, bottom pixel in the background colour), so the
@@ -31,99 +32,6 @@ export const HEIGHT = 12;
 /** Pixel row the feet and seeds sit on. */
 const GROUND = HEIGHT - 1;
 
-type Grid = string[];
-
-// Body facing right, without neck or head. "." is transparent.
-const BODY: Grid = [
-	"..................",
-	"..................",
-	"..................",
-	"..................",
-	"..................",
-	"....KKKKK.........",
-	".KKDLLLLGGGGGGGK..",
-	"KDDDDLDDLGGGGGGK..",
-	".KKDDLLLLGGGGGK...",
-	"....KKKKGGGGKK....",
-	".......KKKKK......",
-	"........F.F.......",
-];
-
-// Feathers fluffed out, two frames so the ruffle shakes.
-const BODY_PUFF_A: Grid = [
-	"..................",
-	"..................",
-	"..................",
-	"..................",
-	"...K.K.K..........",
-	"..KLKLKKKK........",
-	"KKDLLLLLGGGGGGGK..",
-	"KDDDDLDDLGGGGGGGK.",
-	"KKDDDLLLLGGGGGGK..",
-	"..KKKKKKGGGGGKK...",
-	".......KKKKK......",
-	"........F.F.......",
-];
-
-const BODY_PUFF_B: Grid = [
-	"..................",
-	"..................",
-	"..................",
-	"..................",
-	"..K.K.K.K.........",
-	".KLKLKLKKK........",
-	"KKDLLLLLGGGGGGGGK.",
-	".KDDDLDDLGGGGGGGK.",
-	"KKDDDLLLLGGGGGGK..",
-	"..KKKKKKGGGGGKK...",
-	".......KKKKK......",
-	"........F.F.......",
-];
-
-const NECK_UP: Grid = [
-	".KNPK.",
-	"KNPNNK",
-	"PNNPGK",
-];
-
-const NECK_PUFF: Grid = [
-	"KNNPKK",
-	"KNPNNPK",
-	"PNNPNGK",
-];
-
-const NECK_HALF: Grid = [
-	".KNPK..",
-	"KNPNNPK",
-	"PNNPNK.",
-];
-
-const NECK_PECK: Grid = [
-	"KNNK..",
-	"KPNNPK",
-	".KNPNK",
-];
-
-const HEAD_RIGHT: Grid = [
-	".KKK..",
-	"KGGEK.",
-	"KGGGWB",
-];
-
-const HEAD_RIGHT_BLINK: Grid = [
-	".KKK..",
-	"KGGDK.",
-	"KGGGWB",
-];
-
-// Head tipped down to the ground for a peck.
-const HEAD_PECK: Grid = [
-	".KKK.",
-	"KGGEK",
-	".KWK.",
-	"..B..",
-];
-
 /** The pigeon in the air: pre-rendered pixels from pigeon3d.ts. */
 export interface Flight {
 	pixels: [number, number, string][];
@@ -154,52 +62,30 @@ function blank(width = WIDTH): string[][] {
 	return Array.from({ length: HEIGHT }, () => Array.from({ length: width }, () => "."));
 }
 
-function stamp(canvas: string[][], grid: Grid, ox: number, oy: number): void {
-	for (let y = 0; y < grid.length; y++) {
-		for (let x = 0; x < grid[y].length; x++) {
-			const c = grid[y][x];
-			const cy = oy + y;
-			const cx = ox + x;
-			if (c !== "." && cy >= 0 && cy < HEIGHT && cx >= 0 && cx < canvas[0].length) canvas[cy][cx] = c;
-		}
-	}
-}
-
 /** Where the beak touches the ground in the peckDown pose. */
 export const BEAK_X = 15;
+
+/** How each everyday pose looks on the 3D pigeon. */
+const STANCES: Record<Exclude<Pose, "fly" | "model">, Stance> = {
+	right: {},
+	blink: { blink: true },
+	bob: { bob: 1 },
+	peckHalf: { peck: 0.45 },
+	peckDown: { peck: 1 },
+	puffA: { puff: 0.7, ruffle: 0.6, roll: (6 * Math.PI) / 180 },
+	puffB: { puff: 0.7, ruffle: 0.6, roll: (-6 * Math.PI) / 180 },
+};
+const poseCache = new Map<Pose, [number, number, string][]>();
 
 /** Draw just the pigeon (no seeds) for a pose. */
 function composeBird(pose: Pose, fly: Flight | undefined, width = WIDTH): string[][] {
 	const c = blank(width);
-	if (pose === "fly" || pose === "model") {
-		for (const [x, y, colour] of fly?.pixels ?? []) if (x >= 0 && x < width && y >= 0 && y < HEIGHT) c[y][x] = colour;
-		return c;
+	let pixels = fly?.pixels ?? [];
+	if (pose !== "fly" && pose !== "model") {
+		pixels = poseCache.get(pose) ?? standingFrame(0, HEIGHT, STANCES[pose]);
+		poseCache.set(pose, pixels);
 	}
-	stamp(c, pose === "puffA" ? BODY_PUFF_A : pose === "puffB" ? BODY_PUFF_B : BODY, 0, 0);
-	switch (pose) {
-		case "right":
-		case "blink":
-			stamp(c, NECK_UP, 9, 3);
-			stamp(c, pose === "blink" ? HEAD_RIGHT_BLINK : HEAD_RIGHT, 9, 0);
-			break;
-		case "bob":
-			stamp(c, NECK_UP, 10, 4);
-			stamp(c, HEAD_RIGHT, 11, 1);
-			break;
-		case "puffA":
-		case "puffB":
-			stamp(c, NECK_PUFF, 9, 3);
-			stamp(c, HEAD_RIGHT, pose === "puffA" ? 9 : 10, 0);
-			break;
-		case "peckHalf":
-			stamp(c, NECK_HALF, 10, 4);
-			stamp(c, HEAD_RIGHT, 12, 2);
-			break;
-		case "peckDown":
-			stamp(c, NECK_PECK, 10, 4);
-			stamp(c, HEAD_PECK, BEAK_X - 2, 7);
-			break;
-	}
+	for (const [x, y, colour] of pixels) if (x >= 0 && x < width && y >= 0 && y < HEIGHT) c[y][x] = colour;
 	return c;
 }
 

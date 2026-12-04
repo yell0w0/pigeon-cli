@@ -311,7 +311,10 @@ export function flightFrames(width: number, height: number, home: number, arriva
 	return arrival ? frames.slice(arrivalStart) : frames;
 }
 
-// ── Standing pigeon, for the look-around ────────────────────────────────
+// ── Standing pigeon ─────────────────────────────────────────────────────
+
+/** Model x where the beak meets the ground in a peck (screen column 15). */
+const PECK_X = (15 - 9) / 1.75;
 
 /** Extra posture for the standing pigeon (all default to 0). */
 export interface Stance {
@@ -327,6 +330,12 @@ export interface Stance {
 	roll?: number;
 	/** Body turn towards you (negative) in radians; defaults to following the head. */
 	bodyYaw?: number;
+	/** Head down to the ground for a peck, 0 to 1. */
+	peck?: number;
+	/** Head pushed forward in a bob, 0 to 1. */
+	bob?: number;
+	/** Eyes closed. */
+	blink?: boolean;
 }
 
 /** Cheap repeatable noise in [-1, 1] for a point and a seed. */
@@ -347,6 +356,9 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const ruffle = st.ruffle ?? 0;
 	const tuck = st.tuck ?? 0;
 	const nibble = st.nibble ?? 0;
+	const peck = st.peck ?? 0;
+	const bob = st.bob ?? 0;
+	const eye = st.blink ? "D" : "E";
 	const pts: Point[] = [];
 	let n = 0;
 	// Ruffled feathers stick out a little. The bumps are fixed (no per-frame
@@ -362,7 +374,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const bodyY = 2.35 + 0.12 * puff;
 	for (const pt of ellipsoid([0, 0, 0], [3.0 + 0.2 * puff, 1.2 * grow, 1.3 * grow], () => "G")) {
 		const out: Vec = [pt.p[0] / 3, pt.p[1] / 1.2, pt.p[2] / 1.3];
-		pts.push(fluff(add(rotZ(pt.p, 10 * DEG), [0, bodyY, 0]), out, "G"));
+		pts.push(fluff(add(rotZ(pt.p, (10 - 14 * peck) * DEG), [0, bodyY, 0]), out, "G"));
 	}
 	// Folded wings on both sides: light with two dark bars, dark tips.
 	for (const side of [1, -1]) {
@@ -371,7 +383,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 				if (((x + 1.1) / 1.7) ** 2 + (y / 0.6) ** 2 > 1) continue;
 				const bar = Math.abs(x + 0.45) < 0.22 || Math.abs(x + 1.25) < 0.22;
 				const c = x < -2.0 ? "D" : bar ? "D" : "L";
-				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], 10 * DEG), [0, 2.4 + 0.15 * puff, 0]);
+				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], (10 - 14 * peck) * DEG), [0, 2.4 + 0.15 * puff, 0]);
 				pts.push(fluff(p, [0, 0.4, side], c));
 			}
 	}
@@ -386,30 +398,39 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 		for (const x of range(0.2, 1.1, STEP)) pts.push({ p: [x, 0, z], c: "F" });
 	}
 	// Neck: iridescent, turns half as far as the head. Tucking pulls it back.
-	const neckAt = lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.1, 3.85 + 0.2 * puff, -0.6], tuck);
+	// Pecking stretches it forward and down; a bob pushes it forward.
+	const neckAt = add(
+		lerpVec(lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.1, 3.85 + 0.2 * puff, -0.6], tuck), [2.75, 2.55, 0], peck),
+		[0.3 * bob, -0.2 * bob, 0],
+	);
+	const neckTilt = (-48 * peck - 12 * bob) * DEG;
 	const neckR = 1 + 0.12 * puff;
 	const neckColour = (p: Vec) => (Math.round(p[1] * 3 + Math.abs(p[2]) * 2) % 2 === 0 ? "N" : "P");
 	for (const pt of ellipsoid([0, 0, 0], [0.95 * neckR, 1.25, 0.9 * neckR], neckColour)) {
-		pts.push(fluff(add(rotY(pt.p, headYaw / 2), neckAt), [pt.p[0], 0, pt.p[2]], pt.c));
+		pts.push(fluff(add(rotY(rotZ(pt.p, neckTilt), headYaw / 2), neckAt), [pt.p[0], 0, pt.p[2]], pt.c));
 	}
 	// Head, beak and eyes. Tucked, it lies back on the shoulder with the
 	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
 		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
-		{ p: [0.45, 0.22, 0.66], c: "E" },
-		{ p: [0.45, 0.22, -0.66], c: "E" },
+		{ p: [0.45, 0.22, 0.66], c: eye },
+		{ p: [0.45, 0.22, -0.66], c: eye },
 		{ p: [0.88, 0.02, 0], c: "W" },
 		{ p: [1.15, -0.05, 0], c: "B" },
 		{ p: [1.42, -0.1, 0], c: "B" },
 		{ p: [1.15, -0.05, 0.15], c: "B" },
 		{ p: [1.15, -0.05, -0.15], c: "B" },
 	];
-	const headAt = add(lerpVec([2.25, 5.25 - 0.2 * puff, 0], [-0.1, 4.15 + 0.1 * puff, -1.6], tuck), [
+	// Pecking puts the beak tip on the ground at PECK_X.
+	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
+	const tucked: Vec = [-0.1, 4.15 + 0.1 * puff, -1.6];
+	const pecking: Vec = [PECK_X - 0.27, 1.5, 0];
+	const headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
 		0.12 * nibble * tuck,
 		-0.12 * Math.abs(nibble) * tuck,
 		0,
 	]);
-	const headPitch = (-60 * tuck + 14 * nibble * tuck) * DEG;
+	const headPitch = (-60 * tuck + 14 * nibble * tuck - 75 * peck) * DEG;
 	for (const pt of head) pts.push({ ...pt, p: add(rotY(rotZ(pt.p, headPitch), headYaw), headAt) });
 	return pts;
 }

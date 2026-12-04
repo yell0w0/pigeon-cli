@@ -8,6 +8,8 @@
  * No pi imports here, so this file can be run on its own for previews.
  */
 
+import { flightFrames } from "./flight3d.ts";
+
 // ── Palette ─────────────────────────────────────────────────────────────
 // Change these to recolour the pigeon. Keep themes/pigeon.json in step.
 export const PALETTE: Record<string, string> = {
@@ -134,145 +136,9 @@ const HEAD_PECK: Grid = [
 	"..B..",
 ];
 
-// ── Flight ──────────────────────────────────────────────────────────────
-// Facing right; mirrored for flying left. Three sizes: close, further
-// away and far away.
-
-// Head held up on a short neck, round chest, short fanned tail.
-const FLY_CLOSE_UP: Grid = [
-	"....KK..........",
-	"...KLLK....KKK..",
-	"...KLDLK..KGGEK.",
-	"....KLDLK.KGGGWB",
-	".KK..KLLKKNPNK..",
-	"KDDKKKLLKNPNGGK.",
-	"KDDGGGGGGGGGGGK.",
-	".KKGGGGGGGGGGK..",
-	"...KKKKKKKKKK...",
-];
-
-const FLY_CLOSE_DOWN: Grid = [
-	"................",
-	"...........KKK..",
-	"..........KGGEK.",
-	"..........KGGGWB",
-	".KK......KNPNK..",
-	"KDDKKKKKKNPNGGK.",
-	"KDDGGGGGGGGGGGK.",
-	".KKGLLLLLGGGGK..",
-	"...KKLDDLLGGK...",
-	".....KLDDLKK....",
-	"......KLLK......",
-	".......KK.......",
-];
-
-// Tilted back (nose up): climbing away, or flaring to land.
-const FLY_CLOSE_TILT_UP: Grid = [
-	"....KK......KKK..",
-	"...KLLK....KGGEK.",
-	"...KLDLK...KGGGWB",
-	"....KLDLK.KNPNK..",
-	".....KLLKKNPNGK..",
-	"......KLLGGGGGK..",
-	"....KKGGGGGGGGK..",
-	"..KKDGGGGGGGGK...",
-	"KKDDGKKGGGGKK....",
-	"KDDKK..KKKK......",
-	".KK..............",
-];
-
-const FLY_CLOSE_TILT_DOWN: Grid = [
-	"............KKK..",
-	"...........KGGEK.",
-	"...........KGGGWB",
-	"..........KNPNK..",
-	"........KKNPNGK..",
-	"......KKGGGGGGK..",
-	"....KKGGGGGGGGK..",
-	"..KKDGLLLLGGGK...",
-	"KKDDGKLDDLLGK....",
-	"KDDKK.KLDDLK.....",
-	".KK....KLLK......",
-	".......KK........",
-];
-
-const FLY_MID_UP: Grid = [
-	"..KK..KK..",
-	"..KLK.KGEB",
-	"KK.KLKNPK.",
-	"KDKKGGGGK.",
-	".KKKKKKK..",
-];
-
-const FLY_MID_DOWN: Grid = [
-	"......KK..",
-	".....KGEB.",
-	"KK..KNPK..",
-	"KDKKGGGGK.",
-	".KKLLGGK..",
-	"...KLK....",
-	"....K.....",
-];
-
-const FLY_MID_TILT_UP: Grid = [
-	"......KK.",
-	"..KK.KGEB",
-	"..KLKNPK.",
-	"...KLGGK.",
-	".KKGGGK..",
-	"KDKKKK...",
-	".K.......",
-];
-
-const FLY_MID_TILT_DOWN: Grid = [
-	"......KK.",
-	".....KGEB",
-	"....KNPK.",
-	"..KKGGGK.",
-	"KKDLLGK..",
-	".KKLK....",
-	"...K.....",
-];
-
-const FLY_FAR_UP: Grid = [
-	"D...D",
-	".DGD.",
-	"..G..",
-];
-
-const FLY_FAR_DOWN: Grid = [
-	"..G..",
-	".DGD.",
-	"D...D",
-];
-
-export type FlySize = "close" | "mid" | "far";
-
-// [level, tilted back], each [wings up, wings down].
-const FLY_SPRITES: Record<FlySize, [[Grid, Grid], [Grid, Grid]]> = {
-	close: [
-		[FLY_CLOSE_UP, FLY_CLOSE_DOWN],
-		[FLY_CLOSE_TILT_UP, FLY_CLOSE_TILT_DOWN],
-	],
-	mid: [
-		[FLY_MID_UP, FLY_MID_DOWN],
-		[FLY_MID_TILT_UP, FLY_MID_TILT_DOWN],
-	],
-	far: [
-		[FLY_FAR_UP, FLY_FAR_DOWN],
-		[FLY_FAR_UP, FLY_FAR_DOWN],
-	],
-};
-
-/** The pigeon in the air, drawn with its top-left corner at x, y. */
+/** The pigeon in the air: pre-rendered pixels from flight3d.ts. */
 export interface Flight {
-	size: FlySize;
-	wings: "up" | "down";
-	facing: "left" | "right";
-	/** Tilted back, nose up. */
-	tilt?: boolean;
-	x: number;
-	y: number;
+	pixels: [number, number, string][];
 }
 
 export type Pose =
@@ -319,11 +185,7 @@ export const BEAK_X = 15;
 function composeBird(pose: Pose, fly: Flight | undefined, width = WIDTH): string[][] {
 	const c = blank(width);
 	if (pose === "fly") {
-		if (fly) {
-			const [up, down] = FLY_SPRITES[fly.size][fly.tilt ? 1 : 0];
-			const grid = fly.wings === "up" ? up : down;
-			stamp(c, fly.facing === "left" ? mirror(grid) : grid, fly.x, fly.y);
-		}
+		for (const [x, y, colour] of fly?.pixels ?? []) if (x >= 0 && x < width && y >= 0 && y < HEIGHT) c[y][x] = colour;
 		return c;
 	}
 	stamp(c, pose === "puffA" ? BODY_PUFF_A : pose === "puffB" ? BODY_PUFF_B : BODY, 0, 0);
@@ -517,46 +379,17 @@ export const BOB: Step[] = [
 export const SEED_SPOTS = [13, 15, 17];
 
 /**
- * /fly: take off to the right and fly out across the header (over the
- * text), getting smaller as it goes. Circle back far away along the top,
- * right to left, then come round from the left, growing, and land on the
- * same spot facing right.
+ * /fly: the pigeon takes off, flies right across the header, banks and
+ * turns away on screen, comes back far off and small, banks round towards
+ * the viewer and lands on the same spot. See flight3d.ts.
  *
  * `width` is the header width in columns (one pixel per column).
  */
 export function flight(width: number): Step[] {
 	const steps: Step[] = [{ pose: "bob", ms: 160 }];
-	let flap = 0;
-	const fly = (
-		size: FlySize,
-		facing: "left" | "right",
-		path: [number, number, boolean?][],
-		ms: number,
-	) => {
-		for (const [x, y, tilt] of path) {
-			const wings = flap++ % 2 === 0 ? "up" : "down";
-			steps.push({ pose: "fly", ms, fly: { size, wings, facing, tilt, x, y } });
-		}
-	};
-	const stride = (n: number) => Math.max(2, Math.round(width / n));
-
-	// Take off and head right over the text, tilting back as it climbs
-	// away, so it eases into the distance.
-	fly("close", "right", [[0, 3], [1, 2], [3, 1], [5, 0], [8, 0, true], [11, -1, true], [14, -1, true]], 110);
-	const out: [number, number, boolean][] = [];
-	for (let x = 22; x < width + 2; x += stride(28)) out.push([x, x < width / 2 ? 0 : 1, true]);
-	fly("mid", "right", out, 110);
-	steps.push({ pose: "fly", ms: 450 }); // out of sight
-
-	// The far side of the circle: small, along the top, right to left.
-	const back: [number, number][] = [];
-	for (let x = width; x > -6; x -= stride(32)) back.push([x, Math.round(1 + Math.sin(x / 9))]);
-	fly("far", "left", back, 100);
-	steps.push({ pose: "fly", ms: 350 });
-
-	// Come round on the near side from the left, flare (tilt back) and land.
-	fly("mid", "right", [[-9, 0], [-6, 1], [-3, 2]], 110);
-	fly("close", "right", [[-7, 1], [-4, 2], [-2, 1, true], [0, 1, true]], 120);
+	for (const f of flightFrames(width, HEIGHT, 7)) {
+		steps.push({ pose: "fly", ms: f.ms, fly: { pixels: f.pixels } });
+	}
 	steps.push(
 		{ pose: "right", ms: 500 },
 		{ pose: "bob", ms: 160 },

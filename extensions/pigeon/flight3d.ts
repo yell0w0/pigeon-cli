@@ -1,0 +1,275 @@
+/**
+ * A tiny 3D pigeon for /fly.
+ *
+ * The bird is a cloud of coloured points (body, neck, head, tail and two
+ * flapping wings). Each frame it is rotated (heading, bank and pitch),
+ * placed on a flight path, projected with perspective and pixelated, then
+ * given the same dark outline as the hand-drawn sprites. That lets it bank
+ * and turn on screen and shrink as it flies into the distance.
+ *
+ * Model axes: x forward (beak), y up, z towards the right wing.
+ * World axes: X right across the screen, Y up, Z away from the viewer.
+ */
+
+type Vec = [number, number, number];
+
+interface Point {
+	p: Vec;
+	/** Colour seen from above / outside. */
+	c: string;
+	/** Colour of the underside (wings and tail), if different. */
+	under?: string;
+	/** Surface normal for two-sided parts (wings, tail). */
+	n?: Vec;
+}
+
+const STEP = 0.22;
+
+function range(a: number, b: number, step = STEP): number[] {
+	const out: number[] = [];
+	for (let v = a; v <= b + 1e-9; v += step) out.push(v);
+	return out;
+}
+
+/** Points filling an ellipsoid. */
+function ellipsoid(center: Vec, r: Vec, colour: (p: Vec) => string): Point[] {
+	const pts: Point[] = [];
+	for (const x of range(-r[0], r[0]))
+		for (const y of range(-r[1], r[1]))
+			for (const z of range(-r[2], r[2])) {
+				if ((x / r[0]) ** 2 + (y / r[1]) ** 2 + (z / r[2]) ** 2 > 1) continue;
+				const p: Vec = [center[0] + x, center[1] + y, center[2] + z];
+				pts.push({ p, c: colour(p) });
+			}
+	return pts;
+}
+
+function rotX([x, y, z]: Vec, a: number): Vec {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	return [x, y * c - z * s, y * s + z * c];
+}
+
+function rotY([x, y, z]: Vec, a: number): Vec {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	return [x * c + z * s, y, -x * s + z * c];
+}
+
+function rotZ([x, y, z]: Vec, a: number): Vec {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	return [x * c - y * s, x * s + y * c, z];
+}
+
+/** One wing: a flat, tapering blade out along +z (side = 1) or -z (side = -1). */
+function wing(side: 1 | -1, flap: number): Point[] {
+	const pts: Point[] = [];
+	const span = 5.6;
+	for (const t of range(0, span, STEP * 0.8)) {
+		const u = t / span;
+		// Chord tapers and sweeps back towards the tip.
+		const lead = 1.1 - 0.5 * u;
+		const trail = -1.5 - 0.9 * u + 1.6 * u * u;
+		for (const x of range(trail, lead, STEP * 0.8)) {
+			// Two dark wing bars across the inner wing, darker tips.
+			const bar = u < 0.55 && (Math.abs(x + 0.2) < 0.22 || Math.abs(x + 0.75) < 0.22);
+			const colour = u > 0.82 ? "D" : bar ? "D" : "L";
+			const local: Vec = [x, 0.55, side * (1.0 + t)];
+			// Flap: rotate about the shoulder line (the x axis at the root).
+			const rooted: Vec = [local[0], local[1] - 0.55, local[2] - side * 1.0];
+			const flapped = rotX(rooted, -side * flap);
+			const p: Vec = [flapped[0], flapped[1] + 0.55, flapped[2] + side * 1.0];
+			const n = rotX([0, 1, 0], -side * flap);
+			pts.push({ p, c: colour, under: u > 0.82 ? "D" : "G", n });
+		}
+	}
+	return pts;
+}
+
+function tail(): Point[] {
+	const pts: Point[] = [];
+	for (const t of range(0, 2.3, STEP * 0.8)) {
+		const half = 0.45 + 0.45 * t;
+		for (const z of range(-half, half, STEP * 0.8)) {
+			pts.push({ p: [-2.6 - t, 0.15 - 0.1 * t, z], c: t > 1.7 ? "D" : "G", under: t > 1.7 ? "D" : "L", n: [0, 1, 0] });
+		}
+	}
+	return pts;
+}
+
+/** The pigeon's points for a wing angle (radians, positive = wings up). */
+function model(flap: number): Point[] {
+	const neckColour = (p: Vec) => (Math.round(p[1] * 3 + p[2] * 2) % 2 === 0 ? "N" : "P");
+	return [
+		...ellipsoid([0, 0, 0], [2.8, 1.35, 1.25], (p) => (p[1] < -0.5 ? "L" : "G")),
+		...ellipsoid([2.2, 0.9, 0], [0.9, 1.0, 0.85], neckColour),
+		...ellipsoid([2.9, 1.95, 0], [0.8, 0.75, 0.7], () => "G"),
+		{ p: [3.35, 2.15, 0.62], c: "E" },
+		{ p: [3.35, 2.15, -0.62], c: "E" },
+		{ p: [3.62, 2.0, 0], c: "W" },
+		{ p: [3.9, 1.85, 0], c: "B" },
+		{ p: [4.1, 1.8, 0], c: "B" },
+		...tail(),
+		...wing(1, flap),
+		...wing(-1, flap),
+	];
+}
+
+export interface Pose3D {
+	/** World position: X screen pixels, Y pixels up from the ground, Z depth. */
+	pos: Vec;
+	/** Heading: 0 flies right, PI/2 flies away, PI flies left. */
+	yaw: number;
+	/** Bank: positive dips the right wing. */
+	roll: number;
+	/** Nose up. */
+	pitch: number;
+	/** Wing angle in radians. */
+	flap: number;
+}
+
+export interface Camera {
+	/** Pixels per model unit at depth 0. */
+	scale: number;
+	/** Perspective distance: scale halves at Z = dist. */
+	dist: number;
+	/** Screen x that far-away things converge to. */
+	vanishX: number;
+	/** Pixel row of the ground (where Y = 0 at depth 0). */
+	groundRow: number;
+	/** Pixel row far-away things converge to. */
+	horizonRow: number;
+}
+
+/** The camera sits a little above the flight path, looking along +Z. */
+const TO_CAMERA: Vec = (() => {
+	const v: Vec = [0, 0.35, -1];
+	const len = Math.hypot(...v);
+	return [v[0] / len, v[1] / len, v[2] / len];
+})();
+
+/** Pixels of one frame of the 3D pigeon: [x, y, colour], outlined. */
+export function rasterize(pose: Pose3D, cam: Camera, width: number, height: number): [number, number, string][] {
+	const persp = cam.dist / (cam.dist + pose.pos[2]);
+	const s = cam.scale * persp; // pixels per model unit for this frame
+	// Model -> world: pitch about z, bank about x, then heading about y.
+	const toWorld = (v: Vec): Vec => rotY(rotX(rotZ(v, pose.pitch), pose.roll), -pose.yaw);
+	const depth = new Map<string, number>();
+	const colour = new Map<string, string>();
+	for (const pt of model(pose.flap)) {
+		const w = toWorld(pt.p);
+		let c = pt.c;
+		if (pt.under && pt.n) {
+			const n = toWorld(pt.n);
+			if (n[0] * TO_CAMERA[0] + n[1] * TO_CAMERA[1] + n[2] * TO_CAMERA[2] < 0) c = pt.under;
+		}
+		const sx = cam.vanishX + (pose.pos[0] - cam.vanishX) * persp + w[0] * s;
+		const sy = cam.horizonRow + (cam.groundRow - pose.pos[1] - cam.horizonRow) * persp - w[1] * s;
+		const px = Math.round(sx);
+		const py = Math.round(sy);
+		if (px < 0 || px >= width || py < 0 || py >= height) continue;
+		const key = `${px},${py}`;
+		const d = depth.get(key);
+		if (d === undefined || w[2] < d) {
+			depth.set(key, w[2]);
+			colour.set(key, c);
+		}
+	}
+	const out: [number, number, string][] = [];
+	for (const [key, c] of colour) {
+		const [x, y] = key.split(",").map(Number);
+		out.push([x, y, c]);
+	}
+	// Dark outline, as on the hand-drawn sprites. Tiny far-off birds skip it.
+	if (s >= 0.7) {
+		const outline = new Set<string>();
+		for (const [x, y] of out.slice())
+			for (const [dx, dy] of [
+				[1, 0],
+				[-1, 0],
+				[0, 1],
+				[0, -1],
+			]) {
+				const nx = x + dx;
+				const ny = y + dy;
+				const k = `${nx},${ny}`;
+				if (nx < 0 || nx >= width || ny < 0 || ny >= height || colour.has(k) || outline.has(k)) continue;
+				outline.add(k);
+				out.push([nx, ny, "K"]);
+			}
+	}
+	return out;
+}
+
+export interface FlightFrame {
+	pixels: [number, number, string][];
+	ms: number;
+}
+
+const DEG = Math.PI / 180;
+const FLAP = [38 * DEG, 8 * DEG, -24 * DEG, 8 * DEG];
+
+/**
+ * The /fly route, as rendered frames for a header `width` pixels wide and
+ * `height` pixels tall. Seen from above it is an oval:
+ *
+ *   take off → right along the front → bank and turn away (on screen)
+ *   → back left, far away and small → bank and turn towards the viewer
+ *   → right along the front → flare and land.
+ */
+export function flightFrames(width: number, height: number, home: number): FlightFrame[] {
+	const cam: Camera = {
+		scale: 1.15,
+		dist: 14,
+		vanishX: width * 0.55,
+		groundRow: height - 1,
+		horizonRow: 1,
+	};
+	const R = 9; // turn radius, in depth units
+	const xRight = width - 16;
+	const xLeft = 0;
+	const cruise = 5;
+	const farUp = 8;
+	const frames: FlightFrame[] = [];
+	let beat = 0;
+	const add = (pos: Vec, yaw: number, roll: number, pitch: number, ms = 105) => {
+		const flap = FLAP[beat++ % FLAP.length];
+		frames.push({ pixels: rasterize({ pos, yaw, roll, pitch, flap }, cam, width, height), ms });
+	};
+	const ease = (t: number) => Math.sin(Math.PI * t); // 0 → 1 → 0, for banking
+
+	// Take off: climb from the ground, nose up.
+	for (let i = 0; i <= 3; i++) add([home + i * 1.5, 3 + i, 0], 0, 0, (20 - i * 5) * DEG, 95);
+
+	// Right along the front.
+	for (let x = home + 6; x < xRight; x += 3.2) add([x, cruise, 0], 0, 0, 0);
+
+	// Turn away, banking into the turn: the far wing dips and we see its back.
+	const turnSteps = 12;
+	for (let i = 0; i <= turnSteps; i++) {
+		const t = i / turnSteps;
+		const a = Math.PI * t;
+		const y = cruise + (farUp - cruise) * t;
+		add([xRight + R * Math.sin(a), y, R - R * Math.cos(a)], a, 42 * DEG * ease(t), 0, 110);
+	}
+
+	// Back to the left, far away.
+	for (let x = xRight - 4; x > xLeft; x -= 4) add([x, farUp, 2 * R], Math.PI, 0, 0, 100);
+
+	// Turn towards the viewer, banking again: now we see its underside.
+	for (let i = 0; i <= turnSteps; i++) {
+		const t = i / turnSteps;
+		const a = Math.PI + Math.PI * t;
+		const y = farUp + (cruise - 1 - farUp) * t;
+		add([xLeft + R * Math.sin(a), y, R - R * Math.cos(a)], a, 42 * DEG * ease(t), 0, 110);
+	}
+
+	// Glide in and flare to land.
+	const steps = 4;
+	for (let i = 1; i <= steps; i++) {
+		const t = i / steps;
+		add([xLeft + (home - xLeft) * t, cruise - 1 - (cruise - 4) * t, 0], 0, 0, 25 * t * DEG, 120);
+	}
+	return frames;
+}

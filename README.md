@@ -19,6 +19,7 @@ Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 - **Looks around on start-up.** It turns its head right, to the front, then left, and back again, then blinks and bobs.
 - **Idles now and then.** Every 9 to 20 seconds it does one thing: pecks at the seeds, blinks, glances around, stares out at you, bobs, or ruffles its feathers.
 - **Seeds run out.** There are three seeds. A peck that misses flicks the nearest seed up so it bounces down under the beak, and the pigeon pecks straight back down to eat it. Once all three are eaten it stops pecking and only does the other moves.
+- **`/fly`.** The pigeon turns round, takes off to the left and gets smaller as it flies away. It circles back far off in the distance, swoops in from the right, lands on the same spot and turns back to face right.
 - **Loader while the agent works.** The seeds turn into three dots that appear and disappear. When the run finishes, three fresh seeds are left for the pigeon to peck.
 - **Working indicator.** The spinner under the chat uses the same three dots, with a pigeon message ("strutting…", "foraging for crumbs…").
 - **`pigeon` theme.** A dark theme built from the same colours.

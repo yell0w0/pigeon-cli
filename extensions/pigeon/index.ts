@@ -23,6 +23,8 @@ import {
 	BLINK,
 	BOB,
 	compose,
+	type Flight,
+	flight,
 	GLANCE,
 	LOOK_AROUND,
 	PALETTE,
@@ -69,6 +71,7 @@ class PigeonHeader {
 	private loaderTimer: ReturnType<typeof setInterval> | undefined;
 	private loaderFrame = 0;
 	private hop: { x: number; lift: number; to: number } | undefined;
+	private flying: Flight | undefined;
 	private hopTimer: ReturnType<typeof setTimeout> | undefined;
 	private running = false;
 	private busy = false;
@@ -97,6 +100,21 @@ class PigeonHeader {
 		this.stepTimer = undefined;
 		this.pose = "right";
 		this.tui.requestRender();
+	}
+
+	/**
+	 * Fly off and come back. Returns false when the pigeon is sitting still
+	 * for good (regular mode after the chat has started).
+	 */
+	fly(): boolean {
+		if (!this.running) return false;
+		if (this.queue.some((s) => s.pose === "fly") || this.pose === "fly") return true;
+		this.landHop();
+		if (this.stepTimer) clearTimeout(this.stepTimer);
+		this.stepTimer = undefined;
+		this.queue = [];
+		this.play(flight());
+		return true;
 	}
 
 	/** The agent started or finished working. */
@@ -142,6 +160,7 @@ class PigeonHeader {
 			return;
 		}
 		this.pose = step.pose;
+		this.flying = step.fly;
 		if (step.eat) this.eat();
 		this.tui.requestRender();
 		this.stepTimer = setTimeout(this.next, step.ms);
@@ -201,11 +220,17 @@ class PigeonHeader {
 	}
 
 	private sprite(): string[] {
-		const key = `${this.pose}:${this.seeds.join(",")}:${this.hop ? `${this.hop.x}/${this.hop.lift}` : ""}`;
+		const f = this.flying;
+		const key = [
+			this.pose,
+			this.seeds.join(","),
+			this.hop ? `${this.hop.x}/${this.hop.lift}` : "",
+			f ? `${f.size}/${f.wings}/${f.facing}/${f.x}/${f.y}` : "",
+		].join(":");
 		let lines = this.cache.get(key);
 		if (!lines) {
 			const mode = this.theme.getColorMode?.() ?? "truecolor";
-			lines = renderGrid(compose({ pose: this.pose, seeds: this.seeds, hop: this.hop }), mode, PALETTE);
+			lines = renderGrid(compose({ pose: this.pose, seeds: this.seeds, hop: this.hop, fly: this.flying }), mode, PALETTE);
 			this.cache.set(key, lines);
 		}
 		return lines;
@@ -296,6 +321,14 @@ export default function pigeon(pi: ExtensionAPI) {
 	const done = async () => header?.setBusy(false);
 	pi.on("agent_end", done);
 	(pi.on as (event: string, handler: () => Promise<void>) => void)("agent_settled", done);
+
+	pi.registerCommand("fly", {
+		description: "Send the pigeon for a lap of the sky",
+		handler: async (_args, ctx) => {
+			if (!header) return;
+			if (!header.fly()) ctx.ui.notify("The pigeon is roosting. /fly works in fullscreen mode or before the chat starts.", "info");
+		},
+	});
 
 	pi.on("session_shutdown", async () => {
 		header?.dispose();

@@ -134,6 +134,84 @@ const HEAD_PECK: Grid = [
 	"..B..",
 ];
 
+// ── Flight ──────────────────────────────────────────────────────────────
+// Facing right; mirrored for flying left. Three sizes: close, further
+// away and far away.
+
+const FLY_CLOSE_UP: Grid = [
+	"....KKK...........",
+	"...KLLLK..........",
+	"...KLDLLK....KKK..",
+	"....KLDLLK..KGGEK.",
+	"KK...KLLLKKKGGGGWB",
+	"KDKKKGGGGGNPNKKK..",
+	".KDDGGGGGGGNPK....",
+	"..KKKGGGGGGGK.....",
+	".....KKKKKKK......",
+];
+
+const FLY_CLOSE_DOWN: Grid = [
+	"..................",
+	"..................",
+	".............KKK..",
+	"............KGGEK.",
+	"KK...KKKKKKKGGGGWB",
+	"KDKKKGGGGGNPNKKK..",
+	".KDDGLLLLGGNPK....",
+	"..KKKLDLLDLGK.....",
+	".....KLDDLLK......",
+	"......KLLK........",
+	".......KK.........",
+];
+
+const FLY_MID_UP: Grid = [
+	"..KK......",
+	"..KLK.....",
+	"...KLK.KK.",
+	"KK.KLKKGEW",
+	"KDKGGGNK..",
+	".KKKKKK...",
+];
+
+const FLY_MID_DOWN: Grid = [
+	"..........",
+	"..........",
+	".......KK.",
+	"KK.KKKKGEW",
+	"KDKGLLNK..",
+	".KKKLDK...",
+	"....KK....",
+];
+
+const FLY_FAR_UP: Grid = [
+	"D...D",
+	".DGD.",
+	"..G..",
+];
+
+const FLY_FAR_DOWN: Grid = [
+	"..G..",
+	".DGD.",
+	"D...D",
+];
+
+export type FlySize = "close" | "mid" | "far";
+
+const FLY_SPRITES: Record<FlySize, [Grid, Grid]> = {
+	close: [FLY_CLOSE_UP, FLY_CLOSE_DOWN],
+	mid: [FLY_MID_UP, FLY_MID_DOWN],
+	far: [FLY_FAR_UP, FLY_FAR_DOWN],
+};
+
+/** The pigeon in the air, drawn with its top-left corner at x, y. */
+export interface Flight {
+	size: FlySize;
+	wings: "up" | "down";
+	facing: "left" | "right";
+	x: number;
+	y: number;
+}
+
 export type Pose =
 	| "right"
 	| "left"
@@ -143,7 +221,9 @@ export type Pose =
 	| "peckHalf"
 	| "peckDown"
 	| "puffA"
-	| "puffB";
+	| "puffB"
+	| "standLeft" // whole body turned to face left
+	| "fly"; // in the air: see Frame.fly
 
 export interface Frame {
 	pose: Pose;
@@ -151,6 +231,8 @@ export interface Frame {
 	seeds: number[];
 	/** A seed in the air: x position and pixels above the ground. */
 	hop?: { x: number; lift: number };
+	/** Where the pigeon is when the pose is "fly". */
+	fly?: Flight;
 }
 
 function blank(): string[][] {
@@ -171,17 +253,24 @@ function stamp(canvas: string[][], grid: Grid, ox: number, oy: number): void {
 /** Where the beak touches the ground in the peckDown pose. */
 export const BEAK_X = 15;
 
-/** Build the pixel grid for one frame. */
-export function compose(frame: Frame): string[][] {
+/** Draw just the pigeon (no seeds) for a pose. */
+function composeBird(pose: Pose, fly: Flight | undefined): string[][] {
 	const c = blank();
-	stamp(c, frame.pose === "puffA" ? BODY_PUFF_A : frame.pose === "puffB" ? BODY_PUFF_B : BODY, 0, 0);
-	for (const x of frame.seeds) if (x >= 0 && x < WIDTH) c[GROUND][x] = "C";
-
-	switch (frame.pose) {
+	if (pose === "fly") {
+		if (fly) {
+			const [up, down] = FLY_SPRITES[fly.size];
+			const grid = fly.wings === "up" ? up : down;
+			stamp(c, fly.facing === "left" ? mirror(grid) : grid, fly.x, fly.y);
+		}
+		return c;
+	}
+	if (pose === "standLeft") return composeBird("right", undefined).map((row) => [...row].reverse());
+	stamp(c, pose === "puffA" ? BODY_PUFF_A : pose === "puffB" ? BODY_PUFF_B : BODY, 0, 0);
+	switch (pose) {
 		case "right":
 		case "blink":
 			stamp(c, NECK_UP, 9, 3);
-			stamp(c, frame.pose === "blink" ? HEAD_RIGHT_BLINK : HEAD_RIGHT, 9, 0);
+			stamp(c, pose === "blink" ? HEAD_RIGHT_BLINK : HEAD_RIGHT, 9, 0);
 			break;
 		case "left":
 			stamp(c, NECK_UP, 9, 3);
@@ -198,7 +287,7 @@ export function compose(frame: Frame): string[][] {
 		case "puffA":
 		case "puffB":
 			stamp(c, NECK_PUFF, 9, 3);
-			stamp(c, HEAD_RIGHT, frame.pose === "puffA" ? 9 : 10, 0);
+			stamp(c, HEAD_RIGHT, pose === "puffA" ? 9 : 10, 0);
 			break;
 		case "peckHalf":
 			stamp(c, NECK_HALF, 10, 4);
@@ -209,6 +298,15 @@ export function compose(frame: Frame): string[][] {
 			stamp(c, HEAD_PECK, BEAK_X - 2, 7);
 			break;
 	}
+	return c;
+}
+
+/** Build the pixel grid for one frame. */
+export function compose(frame: Frame): string[][] {
+	const c = blank();
+	for (const x of frame.seeds) if (x >= 0 && x < WIDTH) c[GROUND][x] = "C";
+	const bird = composeBird(frame.pose, frame.fly);
+	for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) if (bird[y][x] !== ".") c[y][x] = bird[y][x];
 	// Drawn last so a bouncing seed shows in front of the beak.
 	if (frame.hop && frame.hop.x >= 0 && frame.hop.x < WIDTH) c[GROUND - frame.hop.lift][frame.hop.x] = "C";
 	return c;
@@ -274,6 +372,8 @@ export interface Step {
 	ms: number;
 	/** Eat (or nudge) the seed nearest the beak when this step is shown. */
 	eat?: boolean;
+	/** Position in the air, for the "fly" pose. */
+	fly?: Flight;
 }
 
 /** Played once on start-up: the pigeon looks around, via the front. */
@@ -343,3 +443,43 @@ export const BOB: Step[] = [
 
 /** Ground positions for the seeds, in front of the beak. */
 export const SEED_SPOTS = [13, 15, 17];
+
+/**
+ * /fly: turn round, take off to the left and shrink into the distance,
+ * circle back far away (small, flying right), swoop in from the right,
+ * land on the same spot and turn back to face right.
+ */
+export function flight(): Step[] {
+	const steps: Step[] = [
+		{ pose: "front", ms: 250 },
+		{ pose: "left", ms: 250 },
+		{ pose: "standLeft", ms: 350 },
+	];
+	let flap = 0;
+	const fly = (size: FlySize, facing: "left" | "right", path: [number, number][], ms: number) => {
+		for (const [x, y] of path) {
+			const wings = flap++ % 2 === 0 ? "up" : "down";
+			steps.push({ pose: "fly", ms, fly: { size, wings, facing, x, y } });
+		}
+	};
+	// Take off to the left, getting smaller as it goes further away.
+	fly("close", "left", [[0, 3], [0, 2], [-1, 1], [-3, 0]], 110);
+	fly("mid", "left", [[-1, 2], [-3, 1], [-5, 1], [-7, 0], [-9, 0], [-11, 0]], 110);
+	steps.push({ pose: "fly", ms: 500 }); // out of sight
+	// Circle back, far away, across the top.
+	const far: [number, number][] = [];
+	for (let x = -5; x <= WIDTH; x++) far.push([x, x < 2 ? 2 : x < 8 ? 1 : x < 13 ? 0 : 1]);
+	fly("far", "right", far, 100);
+	steps.push({ pose: "fly", ms: 400 });
+	// Swoop back in from the right, coming closer.
+	fly("mid", "left", [[WIDTH, 0], [16, 0], [14, 1], [12, 1], [10, 2]], 110);
+	fly("close", "left", [[3, 0], [2, 1], [1, 2], [0, 3]], 120);
+	steps.push(
+		{ pose: "standLeft", ms: 700 },
+		{ pose: "front", ms: 300 },
+		{ pose: "right", ms: 400 },
+		{ pose: "bob", ms: 160 },
+		{ pose: "right", ms: 200 },
+	);
+	return steps;
+}

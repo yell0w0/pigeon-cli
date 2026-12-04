@@ -260,36 +260,44 @@ export const STARE: Step[] = [
 
 /** Frames of the standing pigeon with its head turned and cocked. */
 const tiltCache = new Map<string, Flight>();
-function tilted(deg: number, tilt: number, ms: number, blink = false): Step {
-	const key = `${deg}:${tilt}:${blink}`;
+function tilted(deg: number, tilt: number, ms: number, blink = false, slide?: number): Step {
+	const key = `${deg}:${tilt}:${blink}:${slide}`;
 	let frame = tiltCache.get(key);
 	if (!frame) {
-		frame = { pixels: standingFrame((deg * Math.PI) / 180, HEIGHT, { headTilt: (tilt * Math.PI) / 180, blink }) };
+		const headTilt = (tilt * Math.PI) / 180;
+		frame = { pixels: standingFrame((deg * Math.PI) / 180, HEIGHT, { headTilt, headSlide: slide, blink }) };
 		tiltCache.set(key, frame);
 	}
 	return { pose: "model", ms, fly: frame };
 }
-function tiltHead(deg: number, from: number, to: number, steps: number, ms: number): Step[] {
+/** Roll the head from one tilt to another; slides default to following the tilt. */
+function tiltHead(deg: number, from: number, to: number, steps: number, ms: number, slides?: [number, number]): Step[] {
 	const out: Step[] = [];
 	for (let i = 1; i <= steps; i++) {
 		const t = i / steps;
-		out.push(tilted(deg, Math.round(from + (to - from) * t * t * (3 - 2 * t)), ms));
+		const e = t * t * (3 - 2 * t);
+		const slide = slides && Math.round((slides[0] + (slides[1] - slides[0]) * e) * 100) / 100;
+		out.push(tilted(deg, Math.round(from + (to - from) * e), ms, false, slide));
 	}
 	return out;
 }
 
-/** Curious: turns to look at you, cocks its head one way, then the other. */
+/**
+ * Curious: turns to look at you and cocks its head, then keeps rolling it
+ * clockwise over to the other side, eyes turning round with it, and back.
+ */
+const SIDE = 0.77; // head slide at the first tilt (sin 50°)
 export const CURIOUS: Step[] = [
 	hold(0, 100),
 	...turnHead(0, 90, 5, 60),
 	hold(90, 450),
-	...tiltHead(90, 0, 50, 5, 70),
+	...tiltHead(90, 0, 50, 4, 70),
 	tilted(90, 50, 900),
-	...tiltHead(90, 50, -58, 7, 75),
-	tilted(90, -58, 800),
-	tilted(90, -58, 130, true),
-	tilted(90, -58, 500),
-	...tiltHead(90, -58, 0, 5, 70),
+	...tiltHead(90, 50, 130, 6, 80, [SIDE, -SIDE]),
+	tilted(90, 130, 800, false, -SIDE),
+	tilted(90, 130, 130, true, -SIDE),
+	tilted(90, 130, 500, false, -SIDE),
+	...tiltHead(90, 130, 0, 6, 70, [-SIDE, 0]),
 	hold(90, 350),
 	...turnHead(90, 0, 5, 60),
 	hold(0, 150),

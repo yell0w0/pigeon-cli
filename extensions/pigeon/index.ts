@@ -8,14 +8,16 @@
  *   it stops pecking and only does the other animations.
  * - While the agent works the seeds become a three-dot loader. When the
  *   run finishes, three fresh seeds are left for the pigeon to peck.
- * - In pi's fullscreen mode (the default from pi 1.x) it keeps animating
- *   all session. In regular mode it sits still once the chat starts,
- *   because redrawing a header that has scrolled away there makes pi
- *   repaint the whole terminal.
+ * - In pi's fullscreen mode (the default from pi 1.x) the pigeon is pinned
+ *   to the top of the screen and keeps animating all session while the
+ *   chat scrolls beneath it. In regular mode it is an ordinary header and
+ *   sits still once the chat starts, because redrawing a header that has
+ *   scrolled away there makes pi repaint the whole terminal.
  */
 
 import type { ExtensionAPI, ExtensionContext, Theme } from "@mariozechner/pi-coding-agent";
 import { VERSION } from "@mariozechner/pi-coding-agent";
+import * as piTui from "@mariozechner/pi-tui";
 import { truncateToWidth } from "@mariozechner/pi-tui";
 import { homedir } from "node:os";
 import {
@@ -64,6 +66,62 @@ interface Tui {
 	requestRender(force?: boolean): void;
 	mode?: "regular" | "fullscreen";
 }
+
+interface Component {
+	render(width: number): string[];
+	invalidate(): void;
+}
+
+/** What pinning needs from pi's fullscreen TUI (not part of the public API). */
+interface LayoutTui {
+	layoutRoot?: Component;
+	setLayoutRoot(component: Component | undefined): void;
+}
+
+type VStackClass = new (entries: object[]) => Component;
+
+/**
+ * Pin a component to the top of pi's fullscreen screen, above the
+ * scrolling chat. Fullscreen pi lays the screen out as a column (chat,
+ * then the input dock); this puts one more row on top. If pi lays the
+ * screen out again (say after a resize of the renderer), the pin is
+ * re-applied. Returns an unpin function, or undefined when this pi
+ * doesn't expose what's needed, in which case the caller falls back to an
+ * ordinary header.
+ */
+function pinToTop(tui: Tui, pinned: Component): (() => void) | undefined {
+	const VStack = (piTui as unknown as { VStack?: VStackClass }).VStack;
+	const t = tui as unknown as LayoutTui;
+	if (typeof VStack !== "function" || typeof t.setLayoutRoot !== "function" || !t.layoutRoot) return undefined;
+	const original = t.setLayoutRoot;
+	let base: Component | undefined;
+	let wrapped: Component | undefined;
+	const wrap = (root: Component | undefined) => {
+		base = root;
+		wrapped = root && new VStack([
+			{ component: pinned, basis: "auto", grow: 0, shrink: 0, minSize: 0 },
+			{ component: root, basis: 0, grow: 1, shrink: 1, minSize: 1 },
+		]);
+		return wrapped;
+	};
+	try {
+		const setLayoutRoot = (root: Component | undefined) => {
+			original.call(t, root === wrapped ? root : wrap(root));
+		};
+		t.setLayoutRoot = setLayoutRoot;
+		setLayoutRoot(t.layoutRoot);
+	} catch {
+		return undefined;
+	}
+	return () => {
+		t.setLayoutRoot = original;
+		original.call(t, base);
+		tui.requestRender(true);
+	};
+}
+
+/** Stands in for the header in the chat while the pigeon is pinned. */
+const EMPTY_HEADER: Component = { render: () => [], invalidate() {} };
 
 const pick = <T>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
 
@@ -352,14 +410,26 @@ function hasConversation(ctx: ExtensionContext): boolean {
 export default function pigeon(pi: ExtensionAPI) {
 	let header: PigeonHeader | undefined;
 	let fullscreen = false;
+	let unpin: (() => void) | undefined;
+	const release = () => {
+		unpin?.();
+		unpin = undefined;
+	};
 
 	pi.on("session_start", async (_event, ctx) => {
 		if (!ctx.hasUI) return;
 		const still = process.env.PIGEON_STILL === "1";
 		ctx.ui.setHeader((tui, theme) => {
 			fullscreen = (tui as Tui).mode === "fullscreen";
+			release();
+			header?.dispose();
 			header = new PigeonHeader(tui, theme, ctx.cwd);
 			if (!still && (fullscreen || !hasConversation(ctx))) header.start();
+			// Fullscreen: keep the pigeon at the top while the chat scrolls.
+			if (fullscreen && process.env.PIGEON_SCROLL !== "1") {
+				unpin = pinToTop(tui as Tui, header);
+				if (unpin) return EMPTY_HEADER;
+			}
 			return header;
 		});
 		ctx.ui.setWorkingIndicator(seedIndicator(ctx.ui.theme));
@@ -403,6 +473,7 @@ export default function pigeon(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
+		release();
 		header?.dispose();
 		header = undefined;
 	});

@@ -17,7 +17,7 @@ Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 - **Working indicator.** The spinner under the chat uses the same three dots, with a pigeon message ("strutting…", "foraging for crumbs…").
 - **`pigeon` theme.** A dark theme built from the same colours.
 
-In pi's fullscreen mode (the default in pi 1.x) the pigeon keeps moving all session. In regular mode (`"tuiMode": "regular"`) it sits still once the chat starts. There, redrawing a header that has scrolled out of view makes pi repaint the whole terminal.
+In pi's fullscreen mode (the default in pi 1.x) the pigeon is pinned to the top of the screen: the chat scrolls underneath it, and it keeps moving all session. In regular mode (`"tuiMode": "regular"`) it sits still once the chat starts. There, redrawing a header that has scrolled out of view makes pi repaint the whole terminal.
 
 ## Install
 
@@ -43,7 +43,7 @@ To try it once without installing:
 pi -e git:github.com/yell0w0/pigeon-cli
 ```
 
-Set `PIGEON_STILL=1` to keep the pigeon from moving.
+Set `PIGEON_STILL=1` to keep the pigeon from moving, or `PIGEON_SCROLL=1` to let it scroll away with the chat instead of staying pinned at the top.
 
 ## Changing the colours
 

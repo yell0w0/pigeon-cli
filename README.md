@@ -2,16 +2,7 @@
 
 Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 
-```
-         ▄▀▀▀▄
-         ▀▀▀▀▀▀     pigeon · pi v1.8.0
-    ▄▄▄▄▄▀▀▀▀▀▀     a pi harness · coo coo
-▄▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀    ~/code/my-project
- ▀▀▀▀▀▀▀▀▀▀▀▀▀▀     / commands · ! bash · esc interrupt
-       ▀▀▀▀▀ ▄ ▄ ▄
-```
-
-(It's in colour in the terminal: blue-grey body, green and purple neck, orange eye, pink feet, yellow seeds.)
+<img width="782" height="145" alt="Screenshot 2026-12-05 at 17 04 31" src="https://github.com/user-attachments/assets/bcd9b6c3-d717-46ef-a237-2d5cf018d543"/>
 
 ## What it does
 

@@ -24,8 +24,6 @@ import {
 	arrival,
 	BEAK_X,
 	clean,
-	PREENS,
-	type PreenName,
 	BLINK,
 	BOB,
 	compose,
@@ -186,9 +184,9 @@ class PigeonHeader {
 		return this.perform(() => flight(this.width));
 	}
 
-	/** Have a little preen (a random one, or the one named). Same return value as fly(). */
-	clean(name?: PreenName): boolean {
-		return this.perform(() => clean(name));
+	/** Have a little preen. Same return value as fly(). */
+	clean(): boolean {
+		return this.perform(clean);
 	}
 
 	/** Drop what it's doing and play a set piece, unless one is already on. */
@@ -467,15 +465,10 @@ export default function pigeon(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("clean", {
-		description: `Let the pigeon have a little preen (optionally: ${Object.keys(PREENS).join(", ")})`,
-		handler: async (args, ctx) => {
+		description: "Let the pigeon have a little preen",
+		handler: async (_args, ctx) => {
 			if (!header) return;
-			const want = (typeof args === "string" ? args : "").trim().toLowerCase();
-			if (want && !(want in PREENS)) {
-				ctx.ui.notify(`Preens: ${Object.keys(PREENS).join(", ")}`, "info");
-				return;
-			}
-			if (!header.clean((want || undefined) as PreenName | undefined)) ctx.ui.notify("The pigeon is roosting. /clean works in fullscreen mode or before the chat starts.", "info");
+			if (!header.clean()) ctx.ui.notify("The pigeon is roosting. /clean works in fullscreen mode or before the chat starts.", "info");
 		},
 	});
 

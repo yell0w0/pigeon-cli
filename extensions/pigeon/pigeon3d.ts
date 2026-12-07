@@ -396,6 +396,9 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const peck = st.peck ?? 0;
 	const bob = st.bob ?? 0;
 	const eye = st.blink ? "D" : "E";
+	// A cocked head is tiny on screen: keep both eyes on top so neither
+	// is lost behind the head. Otherwise eyes are hidden in the usual way.
+	const cocked = Math.abs(st.headTilt ?? 0) > 0.01;
 	const pts: Point[] = [];
 	let n = 0;
 	// Ruffled feathers stick out a little. The bumps are fixed (no per-frame
@@ -450,15 +453,15 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
 		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
-		{ p: [0.45, 0.22, 0.66], c: eye, onTop: true, n: [0.35, 0.2, 1] },
-		{ p: [0.45, 0.22, -0.66], c: eye, onTop: true, n: [0.35, 0.2, -1] },
+		{ p: [0.45, 0.22, 0.66], c: eye, onTop: cocked, n: [0.35, 0.2, 1] },
+		{ p: [0.45, 0.22, -0.66], c: eye, onTop: cocked, n: [0.35, 0.2, -1] },
 		{ p: [0.88, 0.02, 0], c: "W" },
 		{ p: [1.15, -0.05, 0], c: "B" },
 		{ p: [1.42, -0.1, 0], c: "B" },
 	];
 	// Pecking puts the beak tip on the ground at PECK_X.
 	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
-	const tucked: Vec = [-0.1, 4.15 + 0.1 * puff, -1.6];
+	const tucked: Vec = [0.15, 3.85 + 0.1 * puff, -1.5];
 	const pecking: Vec = [PECK_X - 0.27, 1.5, 0];
 	let headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
 		0.12 * nibble * tuck,
@@ -487,7 +490,5 @@ export function standingFrame(headYaw: number, height: number, stance: Stance = 
 	// The body turns a little towards you as the head comes round.
 	const bodyYaw = stance.bodyYaw ?? -Math.sin(headYaw) * 18 * DEG;
 	const pose = { pos: [9, 0, 0] as Vec, yaw: bodyYaw, roll: stance.roll ?? 0, pitch: 0, flap: 0 };
-	// Preening poses get inner edges so the tucked head reads clearly.
-	const preening = (stance.tuck ?? 0) > 0;
-	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance), preening);
+	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance));
 }

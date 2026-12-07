@@ -329,29 +329,30 @@ export function clean(): Step[] {
 	for (let i = 1; i <= 7; i++) {
 		const t = i / 7;
 		const e = t * t * (3 - 2 * t);
-		out.push(frame(165 * e, { puff: 1, ruffle: 0.6 * e, tuck: e, bodyYaw: turned }, 85));
+		out.push(frame(165 * e, { puff: 1, tuck: e, bodyYaw: turned }, 85));
 	}
 	// Nibble, nibble.
 	for (const nib of [1, -1, 1, -1, 1, -1]) {
-		out.push(frame(165, { puff: 1, ruffle: 0.6, tuck: 1, nibble: nib, bodyYaw: turned }, 150));
+		out.push(frame(165, { puff: 1, tuck: 1, nibble: nib, bodyYaw: turned }, 150));
 	}
 	// Lift a little, then back in for a few more.
-	out.push(frame(160, { puff: 1, ruffle: 0.6, tuck: 0.6, bodyYaw: turned }, 320));
+	out.push(frame(160, { puff: 1, tuck: 0.6, bodyYaw: turned }, 320));
 	for (const nib of [1, -1, 1, -1]) {
-		out.push(frame(165, { puff: 1, ruffle: 0.6, tuck: 1, nibble: nib, bodyYaw: turned }, 150));
+		out.push(frame(165, { puff: 1, tuck: 1, nibble: nib, bodyYaw: turned }, 150));
 	}
 	// Head back round to the front.
 	for (let i = 1; i <= 6; i++) {
 		const t = i / 6;
 		const e = t * t * (3 - 2 * t);
-		out.push(frame(165 * (1 - e), { puff: 1, ruffle: 0.6, tuck: 1 - e, bodyYaw: turned }, 85));
+		out.push(frame(165 * (1 - e), { puff: 1, tuck: 1 - e, bodyYaw: turned }, 85));
 	}
-	// Shake the feathers out.
-	for (const r of [8, -8, 6, -6, 3]) out.push(frame(0, { puff: 1, ruffle: 0.8, roll: r * deg, bodyYaw: turned }, 80));
+	// Shake the feathers out: a quick settle and re-puff, twice. (Tipping
+	// the whole body broke the colours up at this size.)
+	for (const p of [0.7, 1, 0.65, 1]) out.push(frame(0, { puff: p, bodyYaw: turned }, 90));
 	// Smooth down.
 	for (let i = 1; i <= 4; i++) {
 		const t = 1 - i / 4;
-		out.push(frame(0, { puff: t, ruffle: 0.6 * t, bodyYaw: turned * t }, 100));
+		out.push(frame(0, { puff: t, bodyYaw: turned * t }, 100));
 	}
 	out.push(hold(0, 250), { pose: "right", ms: 250 }, { pose: "bob", ms: 160 }, { pose: "right", ms: 200 });
 	cleanSteps = out;

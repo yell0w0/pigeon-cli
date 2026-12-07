@@ -18,7 +18,6 @@ export const PALETTE: Record<string, string> = {
 	G: "#8d96aa", // body (blue-grey)
 	L: "#bcc4d4", // light feathers
 	D: "#4b5264", // wing bars, tail band, closed eye
-	S: "#6b7387", // shadow under a lifted wing
 	N: "#3fcf9b", // iridescent neck: green
 	P: "#a56ce0", // iridescent neck: purple
 	E: "#ff8c2e", // eye
@@ -305,11 +304,13 @@ export const CURIOUS: Step[] = [
 	{ pose: "right", ms: 200 },
 ];
 
-// ── Preens (/clean) ─────────────────────────────────────────────────────
+// ── Preen (/clean) ──────────────────────────────────────────────────────
 //
-// Five ways a pigeon tidies itself, all on the 3D standing pigeon. Each
-// starts with a little puff and ends with a rouse: a quick all-over shake
-// and the feathers smoothing back down.
+// Modelled on a pigeon preening on a balcony: she fluffs up into a round
+// ball, dips her head into her chest a few times, then swings it back
+// over her shoulder to the base of her tail, which fans out and lifts
+// towards her. Then the tail closes and she slowly smooths back down.
+// Everything is slow and deliberate; nothing bounces.
 
 const DEG_ = Math.PI / 180;
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -325,112 +326,86 @@ function blend(head: [number, number], from: Stance, to: Stance, steps: number, 
 	const out: Step[] = [];
 	for (let i = 1; i <= steps; i++) {
 		const e = ease(i / steps);
-		const st: Stance = {};
-		for (const k of new Set([...Object.keys(from), ...Object.keys(to)]) as Set<keyof Stance>) {
-			const f = from[k];
-			const t = to[k];
-			if (typeof f === "boolean" || typeof t === "boolean") (st as Record<string, unknown>)[k] = e < 0.5 ? f : t;
-			else (st as Record<string, number>)[k] = (f ?? 0) + ((t ?? 0) - (f ?? 0)) * e;
+		const st: Record<string, number> = {};
+		for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
+			const f = (from as Record<string, number>)[k] ?? 0;
+			const t = (to as Record<string, number>)[k] ?? 0;
+			st[k] = f + (t - f) * e;
 		}
-		out.push(pose3d(head[0] + (head[1] - head[0]) * e, st, ms));
+		out.push(pose3d(head[0] + (head[1] - head[0]) * e, st as Stance, ms));
 	}
 	return out;
 }
 
-/** Fluff up from standing. */
-function puffUp(to: Stance = {}): Step[] {
-	return [hold(0, 150), ...blend([0, 0], {}, { puff: 1, bodyYaw: TURNED, ...to }, 3, 90)];
+const FLAT: Stance = { bodyYaw: 0 };
+const FLUFFED: Stance = { puff: 1, ball: 1, bodyYaw: TURNED };
+const CHEST: Stance = { ...FLUFFED, chest: 1 };
+const CHEST_YAW = 20;
+const RUMP: Stance = { ...FLUFFED, tuck: 1, wingPreen: 1, combAt: 1, tailFan: 1 };
+const RUMP_YAW = 165;
+
+function fluffUp(): Step[] {
+	return [hold(0, 200), ...blend([0, 0], FLAT, FLUFFED, 5, 110), pose3d(0, FLUFFED, 250)];
 }
 
-/** The rouse: puffed right up, a quick shake side to side, then smooth down. */
-function rouse(from: Stance = { puff: 1, bodyYaw: TURNED }): Step[] {
-	const out: Step[] = [];
-	for (const dx of [1, -1, 1, -1, 0]) out.push(pose3d(0, { ...from, puff: 1, shiftX: dx }, 55));
-	out.push(pose3d(0, { ...from, puff: 1 }, 160));
-	out.push(...blend([0, 0], { puff: 1, bodyYaw: from.bodyYaw }, {}, 4, 100));
-	out.push(hold(0, 250), { pose: "right", ms: 250 }, { pose: "bob", ms: 160 }, { pose: "right", ms: 200 });
+/** Slowly smooth back down to the ordinary standing pigeon. */
+function settle(): Step[] {
+	return [
+		pose3d(0, FLUFFED, 300),
+		...blend([0, 0], FLUFFED, FLAT, 6, 130),
+		hold(0, 300),
+		{ pose: "blink", ms: 140 },
+		{ pose: "right", ms: 300 },
+		{ pose: "bob", ms: 180 },
+		{ pose: "right", ms: 200 },
+	];
+}
+
+/** Head down into the chest: slow dips, a pause, a few more. */
+function chestDips(): Step[] {
+	const out: Step[] = [...blend([0, CHEST_YAW], FLUFFED, CHEST, 4, 110)];
+	const dips = (n: number) => {
+		for (let i = 0; i < n; i++) {
+			out.push(pose3d(CHEST_YAW, { ...CHEST, nibble: 1 }, 180));
+			out.push(pose3d(CHEST_YAW, CHEST, 240));
+		}
+	};
+	dips(3);
+	out.push(pose3d(CHEST_YAW, CHEST, 500));
+	dips(2);
+	out.push(...blend([CHEST_YAW, 0], CHEST, FLUFFED, 3, 110), pose3d(0, FLUFFED, 250));
 	return out;
 }
 
-/** Back: head right back over the shoulder, nibbling the back feathers. */
-function backPreen(): Step[] {
-	const sit: Stance = { puff: 1, bodyYaw: TURNED };
-	const tucked: Stance = { ...sit, tuck: 1 };
-	const out = [...puffUp(), ...blend([0, 165], sit, tucked, 6, 85)];
-	for (const nib of [1, -1, 1, -1, 1, -1]) out.push(pose3d(165, { ...tucked, nibble: nib }, 140));
-	out.push(pose3d(165, tucked, 380));
-	for (const nib of [1, -1, 1, -1]) out.push(pose3d(165, { ...tucked, nibble: nib }, 140));
-	out.push(...blend([165, 0], tucked, sit, 5, 85), ...rouse());
-	return out;
-}
-
-/** Wing: head back, beak combing along the wing from shoulder to tip, twice. */
-function wingPreen(): Step[] {
-	const sit: Stance = { puff: 0.6, bodyYaw: TURNED };
-	const at = (combAt: number, nibble = 0): Stance => ({ ...sit, tuck: 1, wingPreen: 1, combAt, nibble });
-	const out = [...puffUp({ puff: 0.6 }), ...blend([0, 165], sit, at(0), 6, 85)];
-	for (let pass = 0; pass < 2; pass++) {
-		// Comb slowly down the wing with little nibbles, then hop back up.
-		for (let i = 1; i <= 6; i++) out.push(pose3d(165, at(i / 6, i % 2 ? 1 : 0), 130));
-		out.push(pose3d(165, at(1), 200));
-		out.push(...blend([165, 165], at(1), at(0), 2, 90));
-	}
-	out.push(...blend([165, 0], at(0), sit, 5, 85), ...rouse(sit));
-	return out;
-}
-
-/** Chest: head bent down into the breast feathers, quick dips. */
-function chestPreen(): Step[] {
-	const sit: Stance = { puff: 1, bodyYaw: TURNED };
-	const down: Stance = { ...sit, chest: 1 };
-	const out = [...puffUp(), ...blend([0, 30], sit, down, 4, 90)];
-	for (const nib of [1, 0, 1, 0, 1, 0]) out.push(pose3d(30, { ...down, nibble: nib }, nib ? 120 : 170));
-	out.push(pose3d(30, down, 380));
-	for (const nib of [1, 0, 1, 0]) out.push(pose3d(30, { ...down, nibble: nib }, nib ? 120 : 170));
-	out.push(...blend([30, 0], down, sit, 4, 90), ...rouse());
-	return out;
-}
-
-/** Under the wing: near wing held out, head tucked underneath, dipping. */
-function underWingPreen(): Step[] {
-	const sit: Stance = { puff: 1, bodyYaw: TURNED };
-	const lifted: Stance = { ...sit, wingLift: 1 };
-	const under: Stance = { ...lifted, tuck: 1, underWing: 1 };
-	const out = [...puffUp(), ...blend([0, 0], sit, lifted, 4, 80), pose3d(0, lifted, 220)];
-	out.push(...blend([0, 165], lifted, under, 6, 85));
-	for (const nib of [1, 0, 1, 0, 1, 0]) out.push(pose3d(165, { ...under, nibble: nib }, nib ? 140 : 180));
-	out.push(pose3d(165, under, 420));
-	for (const nib of [1, 0, 1, 0]) out.push(pose3d(165, { ...under, nibble: nib }, nib ? 140 : 180));
-	out.push(...blend([165, 0], under, lifted, 5, 85), ...blend([0, 0], lifted, sit, 4, 80), ...rouse());
-	return out;
-}
-
-/** Scratch: up on one leg, foot to the face, eyes shut, scritch-scritch. */
-function scratchPreen(): Step[] {
-	const sit: Stance = { puff: 0.4, bodyYaw: TURNED };
-	const up: Stance = { ...sit, scratch: 1, headTilt: -20 * DEG_, headSlide: 0 };
-	const out = [...puffUp({ puff: 0.4 }), ...blend([0, 60], sit, up, 4, 90)];
-	for (let i = 0; i < 10; i++) out.push(pose3d(60, { ...up, scratchJig: i % 2 ? -1 : 1, blink: i > 0 && i < 9 }, 75));
-	out.push(pose3d(60, { ...up, blink: true }, 300));
-	for (let i = 0; i < 6; i++) out.push(pose3d(60, { ...up, scratchJig: i % 2 ? -1 : 1, blink: true }, 75));
-	out.push(pose3d(60, up, 250), ...blend([60, 0], up, sit, 4, 90), ...rouse(sit));
+/** Head back to the base of the tail, which fans up towards it. */
+function tailWork(): Step[] {
+	const out: Step[] = [...blend([0, RUMP_YAW], FLUFFED, RUMP, 6, 110)];
+	const work = (n: number) => {
+		for (let i = 0; i < n; i++) {
+			out.push(pose3d(RUMP_YAW, { ...RUMP, combAt: 0.85, nibble: 1 }, 200));
+			out.push(pose3d(RUMP_YAW, RUMP, 240));
+		}
+	};
+	work(3);
+	out.push(pose3d(RUMP_YAW, RUMP, 550));
+	work(2);
+	out.push(...blend([RUMP_YAW, 0], RUMP, FLUFFED, 5, 110));
 	return out;
 }
 
 export const PREENS = {
-	back: backPreen,
-	wing: wingPreen,
-	chest: chestPreen,
-	under: underWingPreen,
-	scratch: scratchPreen,
+	/** The whole thing: chest, then tail. */
+	full: () => [...fluffUp(), ...chestDips(), ...tailWork(), ...settle()],
+	chest: () => [...fluffUp(), ...chestDips(), ...settle()],
+	tail: () => [...fluffUp(), ...tailWork(), ...settle()],
 } as const;
 export type PreenName = keyof typeof PREENS;
 
 const preenCache = new Map<PreenName, Step[]>();
-/** A preen: the one named, or one at random. */
+/** A preen: the one named, or (usually the full one) at random. */
 export function clean(name?: PreenName): Step[] {
-	const names = Object.keys(PREENS) as PreenName[];
-	const pick = name ?? names[Math.floor(Math.random() * names.length)];
+	const r = Math.random();
+	const pick: PreenName = name ?? (r < 0.5 ? "full" : r < 0.75 ? "chest" : "tail");
 	let steps = preenCache.get(pick);
 	if (!steps) {
 		steps = PREENS[pick]();

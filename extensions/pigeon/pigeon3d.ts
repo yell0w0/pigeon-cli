@@ -24,6 +24,8 @@ interface Point {
 	under?: string;
 	/** Surface normal for two-sided parts (wings, tail). */
 	n?: Vec;
+	/** Which part this point belongs to, for outlining one part on its own. */
+	part?: "head";
 	/**
 	 * Small details (the eyes): drawn over anything else on that pixel
 	 * while `n` faces the camera, and not at all when it faces away.
@@ -90,6 +92,36 @@ function wing(side: 1 | -1, flap: number): Point[] {
 			const p: Vec = [flapped[0], flapped[1] + 0.55, flapped[2] + side * 1.0];
 			const n = rotX([0, 1, 0], -side * flap);
 			pts.push({ p, c: colour, under: u > 0.82 ? "D" : "G", n });
+		}
+	}
+	return pts;
+}
+
+/**
+ * A wing raised from the shoulder and partly opened, for preening under
+ * it: `lift` 0 to 1 raises it up to WING_LIFT and opens it to about two
+ * thirds of its flying span. Top face light with bars, underside pale.
+ */
+function openWing(side: 1 | -1, lift: number): Point[] {
+	const pts: Point[] = [];
+	const span = 0.8 + 1.9 * lift;
+	const raise = WING_LIFT * lift;
+	const sweep = -35 * DEG * lift; // tip leans back over the tail
+	for (const t of range(0, span, STEP * 0.8)) {
+		const u = t / 2.7;
+		const lead = 0.7 - 0.5 * u;
+		const trail = -1.9 + 0.6 * u * u;
+		for (const x of range(trail, lead, STEP * 0.8)) {
+			const tip = x < trail + 0.45 || u > 0.85;
+			const edge = x > lead - 0.3;
+			const bar = Math.abs(x + 0.5) < 0.2;
+			const rooted: Vec = [x, 0, side * t];
+			const raised = rotX(rooted, -side * raise);
+			const p = add(rotZ(raised, sweep), [0, 0, side * 1.1]);
+			const n = rotZ(rotX([0, 1, 0], -side * raise), sweep);
+			const top = tip ? "D" : bar ? "D" : "L";
+			const under = tip ? "D" : edge ? "W" : "L";
+			pts.push({ p, c: top, under, n });
 		}
 	}
 	return pts;
@@ -164,7 +196,7 @@ export function rasterize(
 	width: number,
 	height: number,
 	points: Point[] = model(pose.flap),
-	innerEdges = false,
+	outlineHead = false,
 ): [number, number, string][] {
 	const persp = cam.dist / (cam.dist + pose.pos[2]);
 	const s = cam.scale * persp; // pixels per model unit for this frame
@@ -172,6 +204,7 @@ export function rasterize(
 	const toWorld = (v: Vec): Vec => rotY(rotX(rotZ(v, pose.pitch), pose.roll), -pose.yaw);
 	const depth = new Map<string, number>();
 	const colour = new Map<string, string>();
+	const head = new Set<string>();
 	for (const pt of points) {
 		const w = toWorld(pt.p);
 		let c = pt.c;
@@ -195,25 +228,24 @@ export function rasterize(
 		if (d === undefined || z < d) {
 			depth.set(key, z);
 			colour.set(key, c);
+			if (pt.part === "head") head.add(key);
+			else head.delete(key);
 		}
 	}
 	const out: [number, number, string][] = [];
 	for (const [key, c] of colour) {
 		const [x, y] = key.split(",").map(Number);
-		// Inner edges: outline where this pixel is well behind a neighbour,
-		// so a part in front (the head, when preening) stands out.
-		const d = depth.get(key) ?? 0;
+		// Optionally outline the head where it lies against the body, so a
+		// grey head reads against grey feathers (preening under the wing).
 		const behind =
-			innerEdges &&
+			outlineHead &&
+			!head.has(key) &&
 			[
 				[1, 0],
 				[-1, 0],
 				[0, 1],
 				[0, -1],
-			].some(([dx, dy]) => {
-				const nd = depth.get(`${x + dx},${y + dy}`);
-				return nd !== undefined && d - nd > 0.6;
-			});
+			].some(([dx, dy]) => head.has(`${x + dx},${y + dy}`));
 		out.push([x, y, behind ? "K" : c]);
 	}
 	// Dark outline, as on the hand-drawn sprites. Tiny far-off birds skip it.
@@ -346,6 +378,14 @@ const STAND_SCALE = 1.75;
 /** Standing pigeon's body centre, in pixels above the ground. */
 const STAND_BODY_ROW_FROM_GROUND = 2.35 * STAND_SCALE;
 
+/** Where the head goes to preen under the lifted wing. */
+const UNDER_WING: Vec = [-0.5, 2.9, -2.1];
+/** And the neck, curving down towards it. */
+const UNDER_NECK: Vec = [0.6, 3.4, -1.3];
+
+/** How far the near wing is raised when preening under it. */
+const WING_LIFT = 70 * DEG;
+
 /** Model x where the beak meets the ground in a peck (screen column 15). */
 const PECK_X = (15 - 9) / 1.75;
 
@@ -373,6 +413,10 @@ export interface Stance {
 	headTilt?: number;
 	/** Head slid sideways, -1 to 1 (defaults to follow `headTilt`). */
 	headSlide?: number;
+	/** Near wing lifted away from the body, 0 to 1, showing its pale underside. */
+	wingLift?: number;
+	/** Head pushed in under the lifted wing, 0 to 1 (use with `tuck`). */
+	underWing?: number;
 }
 
 /** Cheap repeatable noise in [-1, 1] for a point and a seed. */
@@ -417,13 +461,25 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 		pts.push(fluff(add(rotZ(pt.p, (10 - 14 * peck) * DEG), [0, bodyY, 0]), out, "G"));
 	}
 	// Folded wings on both sides: light with two dark bars, dark tips.
-	for (const side of [1, -1]) {
+	// Preening under it, the near wing (side -1, towards the camera) is
+	// raised from the shoulder and half opened instead, its pale underside
+	// towards you, so it stands up above the back.
+	const lift = st.wingLift ?? 0;
+	const tilt = (10 - 14 * peck) * DEG;
+	for (const side of [1, -1] as const) {
+		if (side === -1 && lift > 0) {
+			for (const pt of openWing(side, lift)) {
+				const p = add(rotZ(add(pt.p, [-0.35, 0.3 + 0.12 * puff, side * 0.2 * puff]), tilt), [0, bodyY, 0]);
+				pts.push({ ...pt, p, n: pt.n && rotZ(pt.n, tilt) });
+			}
+			continue;
+		}
 		for (const x of range(-2.7, 0.5, STEP * 0.8))
 			for (const y of range(-0.45, 0.55, STEP * 0.8)) {
 				if (((x + 1.1) / 1.7) ** 2 + (y / 0.6) ** 2 > 1) continue;
 				const bar = Math.abs(x + 0.45) < 0.22 || Math.abs(x + 1.25) < 0.22;
 				const c = x < -2.0 ? "D" : bar ? "D" : "L";
-				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], (10 - 14 * peck) * DEG), [0, 2.4 + 0.15 * puff, 0]);
+				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], tilt), [0, 2.4 + 0.15 * puff, 0]);
 				pts.push(fluff(p, [0, 0.4, side], c));
 			}
 	}
@@ -440,7 +496,11 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// Neck: iridescent, turns half as far as the head. Tucking pulls it back.
 	// Pecking stretches it forward and down; a bob pushes it forward.
 	const neckAt = add(
-		lerpVec(lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.1, 3.85 + 0.2 * puff, -0.6], tuck), [2.75, 2.55, 0], peck),
+		lerpVec(
+			lerpVec([2.0, 3.7 + 0.15 * puff, 0], lerpVec([1.1, 3.85 + 0.2 * puff, -0.6], UNDER_NECK, st.underWing ?? 0), tuck),
+			[2.75, 2.55, 0],
+			peck,
+		),
 		[0.3 * bob, -0.2 * bob, 0],
 	);
 	const neckTilt = (-48 * peck - 12 * bob) * DEG;
@@ -461,7 +521,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	];
 	// Pecking puts the beak tip on the ground at PECK_X.
 	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
-	const tucked: Vec = [0.15, 3.85 + 0.1 * puff, -1.5];
+	const tucked: Vec = lerpVec([0.15, 3.85 + 0.1 * puff, -1.5], UNDER_WING, st.underWing ?? 0);
 	const pecking: Vec = [PECK_X - 0.27, 1.5, 0];
 	let headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
 		0.12 * nibble * tuck,
@@ -476,7 +536,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const cock = rotY([0, -0.2 * Math.min(1, Math.abs(slide)), -0.6 * slide], headYaw);
 	headAt = add(headAt, cock);
 	const turn = (v: Vec): Vec => rotY(rotZ(rotX(v, headTilt), headPitch), headYaw);
-	for (const pt of head) pts.push({ ...pt, p: add(turn(pt.p), headAt), n: pt.n && turn(pt.n) });
+	for (const pt of head) pts.push({ ...pt, p: add(turn(pt.p), headAt), n: pt.n && turn(pt.n), part: "head" });
 	return pts;
 }
 
@@ -490,5 +550,5 @@ export function standingFrame(headYaw: number, height: number, stance: Stance = 
 	// The body turns a little towards you as the head comes round.
 	const bodyYaw = stance.bodyYaw ?? -Math.sin(headYaw) * 18 * DEG;
 	const pose = { pos: [9, 0, 0] as Vec, yaw: bodyYaw, roll: stance.roll ?? 0, pitch: 0, flap: 0 };
-	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance));
+	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance), (stance.underWing ?? 0) > 0.9);
 }

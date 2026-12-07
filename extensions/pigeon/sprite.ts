@@ -305,9 +305,10 @@ export const CURIOUS: Step[] = [
 ];
 
 /**
- * /clean: a preen. The pigeon puffs up, turns its head right back over
- * its shoulder and nibbles at its back feathers, then shakes out its
- * feathers and smooths back down. Uses the 3D standing pigeon.
+ * /clean: a preen under the wing. The pigeon puffs up, lifts its near
+ * wing, dips its head in underneath and nibbles, comes back out, folds
+ * the wing, shakes its feathers out and smooths back down. Uses the 3D
+ * standing pigeon.
  */
 let cleanSteps: Step[] | undefined;
 export function clean(): Step[] {
@@ -318,36 +319,40 @@ export function clean(): Step[] {
 		ms,
 		fly: { pixels: standingFrame(head * deg, HEIGHT, st) },
 	});
-	const out: Step[] = [hold(0, 150)];
+	const ease = (t: number) => t * t * (3 - 2 * t);
 	const turned = -15 * deg; // body turned a little towards you while preening
+	const out: Step[] = [hold(0, 150)];
 	// Puff up.
-	for (let i = 1; i <= 4; i++) {
-		const t = i / 4;
-		out.push(frame(0, { puff: t, bodyYaw: turned * t }, 90));
-	}
-	// Head back over the shoulder, beak down into the feathers.
-	for (let i = 1; i <= 7; i++) {
-		const t = i / 7;
-		const e = t * t * (3 - 2 * t);
-		out.push(frame(165 * e, { puff: 1, tuck: e, bodyYaw: turned }, 85));
+	for (let i = 1; i <= 3; i++) out.push(frame(0, { puff: i / 3, bodyYaw: (turned * i) / 3 }, 90));
+	// Lift the near wing.
+	for (let i = 1; i <= 4; i++) out.push(frame(0, { puff: 1, wingLift: ease(i / 4), bodyYaw: turned }, 80));
+	out.push(frame(0, { puff: 1, wingLift: 1, bodyYaw: turned }, 220));
+	// Head round and in under the wing.
+	const under = (t: number, extra: Stance = {}): Stance => ({
+		puff: 1,
+		wingLift: 1,
+		tuck: t,
+		underWing: t,
+		bodyYaw: turned,
+		...extra,
+	});
+	for (let i = 1; i <= 6; i++) {
+		const e = ease(i / 6);
+		out.push(frame(165 * e, under(e), 85));
 	}
 	// Nibble, nibble.
-	for (const nib of [1, -1, 1, -1, 1, -1]) {
-		out.push(frame(165, { puff: 1, tuck: 1, nibble: nib, bodyYaw: turned }, 150));
+	for (const nib of [1, -0.5, 1, -0.5, 1, -0.5]) out.push(frame(165, under(1, { nibble: nib }), 160));
+	// A pause, then a few more.
+	out.push(frame(165, under(1), 420));
+	for (const nib of [1, -0.5, 1, -0.5]) out.push(frame(165, under(1, { nibble: nib }), 160));
+	// Head back out to the front.
+	for (let i = 1; i <= 5; i++) {
+		const e = ease(i / 5);
+		out.push(frame(165 * (1 - e), under(1 - e), 85));
 	}
-	// Lift a little, then back in for a few more.
-	out.push(frame(160, { puff: 1, tuck: 0.6, bodyYaw: turned }, 320));
-	for (const nib of [1, -1, 1, -1]) {
-		out.push(frame(165, { puff: 1, tuck: 1, nibble: nib, bodyYaw: turned }, 150));
-	}
-	// Head back round to the front.
-	for (let i = 1; i <= 6; i++) {
-		const t = i / 6;
-		const e = t * t * (3 - 2 * t);
-		out.push(frame(165 * (1 - e), { puff: 1, tuck: 1 - e, bodyYaw: turned }, 85));
-	}
-	// Shake the feathers out: a quick settle and re-puff, twice. (Tipping
-	// the whole body broke the colours up at this size.)
+	// Fold the wing.
+	for (let i = 1; i <= 4; i++) out.push(frame(0, { puff: 1, wingLift: 1 - ease(i / 4), bodyYaw: turned }, 80));
+	// Shake the feathers out: a quick settle and re-puff, twice.
 	for (const p of [0.7, 1, 0.65, 1]) out.push(frame(0, { puff: p, bodyYaw: turned }, 90));
 	// Smooth down.
 	for (let i = 1; i <= 4; i++) {

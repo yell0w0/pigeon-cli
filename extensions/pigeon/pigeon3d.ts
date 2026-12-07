@@ -426,10 +426,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// A cocked head is tiny on screen: keep both eyes on top so neither
 	// is lost behind the head. Otherwise eyes are hidden in the usual way.
 	const cocked = Math.abs(st.headTilt ?? 0) > 0.01;
-	// Tucked right under the wing, the head is drawn a shade lighter than
-	// the body so its shape still reads.
 	const under = st.underWing ?? 0;
-	const headShade = under > 0.9 ? "L" : "G";
 	const pts: Point[] = [];
 	let n = 0;
 	// Ruffled feathers stick out a little. The bumps are fixed (no per-frame
@@ -443,9 +440,14 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// Body, nose slightly up. Puffing makes it rounder and taller.
 	const grow = 1 + 0.16 * puff;
 	const bodyY = 2.35 + 0.12 * puff;
+	// With the near wing lifted, the flank it uncovers is in shadow, so the
+	// grey head tucked in there still stands out.
+	const shaded = (st.wingLift ?? 0) > 0.5;
 	for (const pt of ellipsoid([0, 0, 0], [3.0 + 0.2 * puff, 1.2 * grow, 1.3 * grow], () => "G")) {
 		const out: Vec = [pt.p[0] / 3, pt.p[1] / 1.2, pt.p[2] / 1.3];
-		pts.push(fluff(add(rotZ(pt.p, (10 - 14 * peck) * DEG), [0, bodyY, 0]), out, "G"));
+		const [x, y, z] = pt.p;
+		const c = shaded && z < -0.3 && y > -0.75 && x > -2.6 && x < 1.3 ? "S" : "G";
+		pts.push(fluff(add(rotZ(pt.p, (10 - 14 * peck) * DEG), [0, bodyY, 0]), out, c));
 	}
 	// Folded wings on both sides: light with two dark bars, dark tips.
 	// Preening under it, the near wing (side -1, towards the camera) is
@@ -499,7 +501,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// Head, beak and eyes. Tucked, it lies back on the shoulder with the
 	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
-		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => headShade),
+		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
 		{ p: [0.45, 0.22, 0.66], c: eye, onTop: cocked, n: [0.35, 0.2, 1] },
 		{ p: [0.45, 0.22, -0.66], c: eye, onTop: cocked, n: [0.35, 0.2, -1] },
 		{ p: [0.88, 0.02, 0], c: "W" },

@@ -18,6 +18,7 @@ export const PALETTE: Record<string, string> = {
 	G: "#8d96aa", // body (blue-grey)
 	L: "#bcc4d4", // light feathers
 	D: "#4b5264", // wing bars, tail band, closed eye
+	S: "#6b7387", // shadow under a lifted wing
 	N: "#3fcf9b", // iridescent neck: green
 	P: "#a56ce0", // iridescent neck: purple
 	E: "#ff8c2e", // eye

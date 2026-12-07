@@ -463,12 +463,14 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
 	const tucked: Vec = [-0.1, 4.15 + 0.1 * puff, -1.6];
 	const pecking: Vec = [PECK_X - 0.27, 1.5, 0];
+	// A nibble moves the whole head a touch (no tipping), so it reads as the
+	// head working at the feathers rather than the head's pixels shuffling.
 	let headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
-		0.12 * nibble * tuck,
-		-0.12 * Math.abs(nibble) * tuck,
+		0.3 * nibble * tuck,
+		-0.25 * Math.abs(nibble) * tuck,
 		0,
 	]);
-	const headPitch = (-60 * tuck + 14 * nibble * tuck - 75 * peck) * DEG;
+	const headPitch = (-60 * tuck - 75 * peck) * DEG;
 	const headTilt = st.headTilt ?? 0;
 	// Cocking the head also slides it sideways and down a touch. `headSlide`
 	// overrides the sideways part (default: follows the tilt).

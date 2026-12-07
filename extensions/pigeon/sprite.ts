@@ -341,10 +341,10 @@ export function clean(): Step[] {
 		out.push(frame(165 * e, under(e), 85));
 	}
 	// Nibble, nibble.
-	for (const nib of [1, -0.5, 1, -0.5, 1, -0.5]) out.push(frame(165, under(1, { nibble: nib }), 160));
+	for (const nib of [1, 0, 1, 0, 1, 0]) out.push(frame(165, under(1, { nibble: nib }), nib ? 140 : 180));
 	// A pause, then a few more.
 	out.push(frame(165, under(1), 420));
-	for (const nib of [1, -0.5, 1, -0.5]) out.push(frame(165, under(1, { nibble: nib }), 160));
+	for (const nib of [1, 0, 1, 0]) out.push(frame(165, under(1, { nibble: nib }), nib ? 140 : 180));
 	// Head back out to the front.
 	for (let i = 1; i <= 5; i++) {
 		const e = ease(i / 5);

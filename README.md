@@ -12,7 +12,7 @@ Pigeon themed harness for [pi](https://github.com/badlogic/pi-mono).
 - **Idles now and then.** Every 9 to 20 seconds it does one thing: pecks at the seeds, blinks, glances around, stares out at you, looks at you and cocks its head, rolling it round from one side to the other, bobs, ruffles its feathers, or now and then (a bit more rarely) has a preen.
 - **Seeds run out.** There are three seeds. A peck that misses flicks the nearest seed up so it bounces down under the beak, and the pigeon pecks straight back down to eat it. Once all three are eaten it stops pecking and only does the other moves.
 - **`/fly`.** The pigeon takes off and flies right across the header, over the text, tipped slightly so you see its back. Near the right edge it rolls the other way and banks into a turn away from you, on screen. It flies back left, small and far off, banks round towards you, growing smoothly back to full size as it glides in, and flares to land on the same spot.
-- **`/clean`.** A preen. The pigeon turns on its perch as it goes: it turns a little away from you and fluffs up, lays its head back to nibble its back, swings round towards you to dip into its chest feathers, then turns back and smooths down.
+- **`/clean`.** A preen: the pigeon puffs itself up, turns its head right back over its shoulder and nibbles at its back feathers. Then it gives a little shake and smooths back down.
 - **Loader while the agent works.** The seeds turn into three dots that appear and disappear. When the run finishes, three fresh seeds are left for the pigeon to peck.
 - **Working indicator.** The spinner under the chat uses the same three dots, with a pigeon message ("strutting…", "foraging for crumbs…").
 - **`pigeon` theme.** A dark theme built from the same colours.

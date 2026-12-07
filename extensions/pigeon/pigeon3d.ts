@@ -164,6 +164,7 @@ export function rasterize(
 	width: number,
 	height: number,
 	points: Point[] = model(pose.flap),
+	innerEdges = false,
 ): [number, number, string][] {
 	const persp = cam.dist / (cam.dist + pose.pos[2]);
 	const s = cam.scale * persp; // pixels per model unit for this frame
@@ -199,7 +200,21 @@ export function rasterize(
 	const out: [number, number, string][] = [];
 	for (const [key, c] of colour) {
 		const [x, y] = key.split(",").map(Number);
-		out.push([x, y, c]);
+		// Inner edges: outline where this pixel is well behind a neighbour,
+		// so a part in front (the head, when preening) stands out.
+		const d = depth.get(key) ?? 0;
+		const behind =
+			innerEdges &&
+			[
+				[1, 0],
+				[-1, 0],
+				[0, 1],
+				[0, -1],
+			].some(([dx, dy]) => {
+				const nd = depth.get(`${x + dx},${y + dy}`);
+				return nd !== undefined && d - nd > 0.6;
+			});
+		out.push([x, y, behind ? "K" : c]);
 	}
 	// Dark outline, as on the hand-drawn sprites. Tiny far-off birds skip it.
 	if (s >= 0.7) {
@@ -358,8 +373,6 @@ export interface Stance {
 	headTilt?: number;
 	/** Head slid sideways, -1 to 1 (defaults to follow `headTilt`). */
 	headSlide?: number;
-	/** Head tucked down into the chest feathers, 0 to 1. */
-	chest?: number;
 }
 
 /** Cheap repeatable noise in [-1, 1] for a point and a seed. */
@@ -383,9 +396,6 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	const peck = st.peck ?? 0;
 	const bob = st.bob ?? 0;
 	const eye = st.blink ? "D" : "E";
-	// A cocked head is tiny on screen: keep both eyes on top so neither
-	// is lost behind the head. Otherwise eyes are hidden in the usual way.
-	const cocked = Math.abs(st.headTilt ?? 0) > 0.01;
 	const pts: Point[] = [];
 	let n = 0;
 	// Ruffled feathers stick out a little. The bumps are fixed (no per-frame
@@ -404,14 +414,13 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 		pts.push(fluff(add(rotZ(pt.p, (10 - 14 * peck) * DEG), [0, bodyY, 0]), out, "G"));
 	}
 	// Folded wings on both sides: light with two dark bars, dark tips.
-	const tilt = (10 - 14 * peck) * DEG;
 	for (const side of [1, -1]) {
 		for (const x of range(-2.7, 0.5, STEP * 0.8))
 			for (const y of range(-0.45, 0.55, STEP * 0.8)) {
 				if (((x + 1.1) / 1.7) ** 2 + (y / 0.6) ** 2 > 1) continue;
 				const bar = Math.abs(x + 0.45) < 0.22 || Math.abs(x + 1.25) < 0.22;
 				const c = x < -2.0 ? "D" : bar ? "D" : "L";
-				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], tilt), [0, 2.4 + 0.15 * puff, 0]);
+				const p = add(rotZ([x, y, side * (1.22 + 0.18 * puff)], (10 - 14 * peck) * DEG), [0, 2.4 + 0.15 * puff, 0]);
 				pts.push(fluff(p, [0, 0.4, side], c));
 			}
 	}
@@ -428,15 +437,7 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// Neck: iridescent, turns half as far as the head. Tucking pulls it back.
 	// Pecking stretches it forward and down; a bob pushes it forward.
 	const neckAt = add(
-		lerpVec(
-			lerpVec(
-				lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.75, 3.35 + 0.15 * puff, -0.15], st.chest ?? 0),
-				[0.8, 3.3 + 0.2 * puff, -0.7],
-				tuck,
-			),
-			[2.75, 2.55, 0],
-			peck,
-		),
+		lerpVec(lerpVec([2.0, 3.7 + 0.15 * puff, 0], [1.1, 3.85 + 0.2 * puff, -0.6], tuck), [2.75, 2.55, 0], peck),
 		[0.3 * bob, -0.2 * bob, 0],
 	);
 	const neckTilt = (-48 * peck - 12 * bob) * DEG;
@@ -449,28 +450,22 @@ function standingModel(headYaw: number, st: Stance = {}): Point[] {
 	// beak pointing down into the feathers; a nibble rocks it.
 	const head: Point[] = [
 		...ellipsoid([0, 0, 0], [0.85, 0.8, 0.75], () => "G"),
-		{ p: [0.45, 0.22, 0.66], c: eye, onTop: cocked, n: [0.35, 0.2, 1] },
-		{ p: [0.45, 0.22, -0.66], c: eye, onTop: cocked, n: [0.35, 0.2, -1] },
+		{ p: [0.45, 0.22, 0.66], c: eye, onTop: true, n: [0.35, 0.2, 1] },
+		{ p: [0.45, 0.22, -0.66], c: eye, onTop: true, n: [0.35, 0.2, -1] },
 		{ p: [0.88, 0.02, 0], c: "W" },
 		{ p: [1.15, -0.05, 0], c: "B" },
 		{ p: [1.42, -0.1, 0], c: "B" },
 	];
 	// Pecking puts the beak tip on the ground at PECK_X.
-	const chest = st.chest ?? 0;
-	const upright: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
-	// Chest preen: head bent right down into the breast feathers.
-	const standing = lerpVec(upright, [3.2, 3.5 + 0.1 * puff, -0.3], chest);
-	// Back preen: head laid low on the back, beak in the feathers.
-	const back: Vec = [-0.2, 3.5 + 0.1 * puff, -1.3];
-	const tucked = back;
+	const standing: Vec = [2.25 + 0.45 * bob, 5.25 - 0.2 * puff - 0.3 * bob, 0];
+	const tucked: Vec = [-0.1, 4.15 + 0.1 * puff, -1.6];
 	const pecking: Vec = [PECK_X - 0.27, 1.5, 0];
-	// Nibbling: on the back, the head rocks; into the chest the whole head
-	// dips and comes back up, so the eye stays put on the head.
-	const rock: Vec = [0.2 * nibble * tuck, -0.15 * Math.abs(nibble) * tuck, 0];
-	const dip: Vec = [0.15 * nibble, -0.5 * Math.max(0, nibble), 0];
-	const dipping = chest;
-	let headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), lerpVec(rock, dip, dipping));
-	const headPitch = (-60 * tuck - 75 * peck - 95 * chest * (1 - tuck)) * DEG;
+	let headAt = add(lerpVec(lerpVec(standing, tucked, tuck), pecking, peck), [
+		0.12 * nibble * tuck,
+		-0.12 * Math.abs(nibble) * tuck,
+		0,
+	]);
+	const headPitch = (-60 * tuck + 14 * nibble * tuck - 75 * peck) * DEG;
 	const headTilt = st.headTilt ?? 0;
 	// Cocking the head also slides it sideways and down a touch. `headSlide`
 	// overrides the sideways part (default: follows the tilt).
@@ -492,5 +487,7 @@ export function standingFrame(headYaw: number, height: number, stance: Stance = 
 	// The body turns a little towards you as the head comes round.
 	const bodyYaw = stance.bodyYaw ?? -Math.sin(headYaw) * 18 * DEG;
 	const pose = { pos: [9, 0, 0] as Vec, yaw: bodyYaw, roll: stance.roll ?? 0, pitch: 0, flap: 0 };
-	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance));
+	// Preening poses get inner edges so the tucked head reads clearly.
+	const preening = (stance.tuck ?? 0) > 0;
+	return rasterize(pose, cam, 18, height, standingModel(headYaw, stance), preening);
 }
